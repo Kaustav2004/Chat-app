@@ -16,6 +16,9 @@ import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'; 
 import DoneAllOutlinedIcon from '@mui/icons-material/DoneAllOutlined';
+import ReplyRoundedIcon from '@mui/icons-material/ReplyRounded';
+import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import { styled } from '@mui/material/styles';
 import Badge from '@mui/material/Badge';
 import EmojiPicker from 'emoji-picker-react'
@@ -101,6 +104,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [message, setMessage] = useState('');
     const [isSendingMessage, setIsSendingMessage] = useState(false);
     const [replyTarget, setReplyTarget] = useState(null);
+    const [reportTarget, setReportTarget] = useState(null);
+    const [reportReason, setReportReason] = useState('spam');
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState([]);
@@ -2814,7 +2819,7 @@ return (
                                                 id={`message-${encodeURIComponent(String(msg.messageId))}`}
                                                 data-message-id={msg.messageId}
                                                 key={`${msg.messageId}`}
-                                                className={`flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}
+                                                className={`connekt-message-row flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}
                                             >
                                                 <Box
                                                     className={`connekt-message-bubble max-w-[70%] p-2 rounded-lg ${isUserMessage ? 'connekt-message-own bg-indigo-500 text-white' : 'connekt-message-incoming bg-indigo-50 text-black'}`}
@@ -2826,7 +2831,7 @@ return (
                                                     }
 
                                                     {msg.replyTo && (
-                                                        <Box className="mb-1 border-l-2 border-indigo-400 bg-black/5 px-2 py-1 text-xs">
+                                                        <Box className="connekt-message-quote mb-2 border-l-2 px-2 py-1.5 text-xs">
                                                             <strong>{msg.replyTo.senderName || 'Reply'}</strong>
                                                             <div className="max-w-64 truncate">{msg.replyTo.message}</div>
                                                         </Box>
@@ -2905,7 +2910,7 @@ return (
                                                             </div>
                                                         )}
 
-                                                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                                                        <div className="connekt-reaction-list mt-2 flex flex-wrap items-center gap-1">
                                                             {Object.entries((msg.reactions || []).reduce((counts, reaction) => {
                                                                 counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1;
                                                                 return counts;
@@ -2914,66 +2919,72 @@ return (
                                                                     type="button"
                                                                     key={emoji}
                                                                     onClick={() => toggleReaction(msg, emoji)}
-                                                                    className="rounded-full bg-white/70 px-2 py-0.5 text-xs"
+                                                                    className="connekt-reaction-count"
                                                                     aria-label={`${emoji} reaction, ${count}`}
+                                                                    title={`${emoji} reaction, ${count}`}
                                                                 >
                                                                     {emoji} {count}
                                                                 </button>
                                                             ))}
                                                             {!msg.isDeleted && msg.type !== 'AlertMessage' && (
-                                                                <>
+                                                                <div className="connekt-message-toolbar" role="toolbar" aria-label="Message actions">
                                                                     {['👍', '❤️', '😂', '😮', '😢', '🙏'].map((emoji) => (
                                                                         <button
                                                                             type="button"
                                                                             key={emoji}
                                                                             onClick={() => toggleReaction(msg, emoji)}
-                                                                            className="rounded-full px-1 text-sm hover:bg-white/60"
+                                                                            className="connekt-toolbar-button connekt-toolbar-emoji"
                                                                             aria-label={`React with ${emoji}`}
+                                                                            title={`React with ${emoji}`}
                                                                         >
                                                                             {emoji}
                                                                         </button>
                                                                     ))}
-                                                                    <Button
-                                                                        size="small"
+                                                                    <button
+                                                                        type="button"
+                                                                        className="connekt-toolbar-button"
+                                                                        aria-label="Reply to message"
+                                                                        title="Reply"
                                                                         onClick={() => setReplyTarget({
                                                                             messageId: msg.messageId,
                                                                             senderName: isUserMessage ? 'You' : (msg.sender || msg.senderEmail),
                                                                             message: msg.message
                                                                         })}
                                                                     >
-                                                                        Reply
-                                                                    </Button>
-                                                                </>
-                                                            )}
-                                                            {!isUserMessage && !msg.isDeleted && (
-                                                                <Button
-                                                                    size="small"
-                                                                    color="warning"
-                                                                    onClick={() => {
-                                                                        const reason = window.prompt(
-                                                                            'Report reason: spam, harassment, inappropriate, or other',
-                                                                            'other'
-                                                                        );
-                                                                        if (reason) moderateMessage(msg, 'report', reason.trim().toLowerCase());
-                                                                    }}
-                                                                >
-                                                                    Report
-                                                                </Button>
-                                                            )}
-                                                            {!msg.isDeleted && (isUserMessage ||
-                                                                (chats[currEmailID]?.type === 'Group' &&
-                                                                    chats[currEmailID]?.admins?.includes(emailId))) && (
-                                                                <Button
-                                                                    size="small"
-                                                                    color="error"
-                                                                    onClick={() => {
-                                                                        if (window.confirm('Delete this message for everyone?')) {
-                                                                            moderateMessage(msg, 'delete');
-                                                                        }
-                                                                    }}
-                                                                >
-                                                                    Delete
-                                                                </Button>
+                                                                        <ReplyRoundedIcon fontSize="small" />
+                                                                    </button>
+                                                                    {!isUserMessage && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="connekt-toolbar-button"
+                                                                            aria-label="Report message"
+                                                                            title="Report"
+                                                                            onClick={() => {
+                                                                                setReportTarget(msg);
+                                                                                setReportReason('spam');
+                                                                            }}
+                                                                        >
+                                                                            <FlagOutlinedIcon fontSize="small" />
+                                                                        </button>
+                                                                    )}
+                                                                    {(isUserMessage ||
+                                                                        (chats[currEmailID]?.type === 'Group' &&
+                                                                            chats[currEmailID]?.admins?.includes(emailId))) && (
+                                                                        <button
+                                                                            type="button"
+                                                                            className="connekt-toolbar-button connekt-toolbar-delete"
+                                                                            aria-label="Delete message"
+                                                                            title="Delete"
+                                                                            onClick={() => {
+                                                                                if (window.confirm('Delete this message for everyone?')) {
+                                                                                    moderateMessage(msg, 'delete');
+                                                                                }
+                                                                            }}
+                                                                        >
+                                                                            <DeleteOutlineRoundedIcon fontSize="small" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
                                                             )}
                                                         </div>
 
@@ -3006,11 +3017,17 @@ return (
                             <form onSubmit={chats[currEmailID]?.type==='Group'? sendGroupMessage : sendHandler} className="connekt-chat-composer flex p-2 relative rounded-md">
 
                                 {replyTarget && (
-                                    <div className="absolute bottom-full left-0 right-0 mb-1 flex items-center justify-between rounded bg-white p-2 text-sm shadow">
-                                        <span className="truncate">
-                                            Replying to {replyTarget.senderName}: {replyTarget.message}
-                                        </span>
-                                        <button type="button" aria-label="Cancel reply" onClick={() => setReplyTarget(null)}>
+                                    <div className="connekt-reply-composer absolute bottom-full left-0 right-0 mb-2 flex items-center justify-between gap-3 rounded-xl p-3 text-sm shadow-lg">
+                                        <div className="min-w-0">
+                                            <div className="mb-0.5 text-xs font-semibold">Replying to {replyTarget.senderName}</div>
+                                            <div className="truncate">{replyTarget.message}</div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="connekt-reply-dismiss"
+                                            aria-label="Cancel reply"
+                                            onClick={() => setReplyTarget(null)}
+                                        >
                                             <CloseIcon fontSize="small" />
                                         </button>
                                     </div>
@@ -3088,6 +3105,52 @@ return (
                                 </button>
                                 
                             </form>
+
+                            <Dialog
+                                open={Boolean(reportTarget)}
+                                onClose={() => setReportTarget(null)}
+                                aria-labelledby="report-message-title"
+                                PaperProps={{ className: 'connekt-report-dialog' }}
+                            >
+                                <DialogTitle id="report-message-title">Report message</DialogTitle>
+                                <DialogContent>
+                                    <DialogContentText className="connekt-report-description">
+                                        Choose the reason that best describes the issue. Your report will be submitted for review.
+                                    </DialogContentText>
+                                    <div className="connekt-report-reasons">
+                                        {[
+                                            ['spam', 'Spam', 'Unwanted or repetitive content'],
+                                            ['harassment', 'Harassment', 'Bullying or targeted abuse'],
+                                            ['inappropriate', 'Inappropriate', 'Content that does not belong here'],
+                                            ['other', 'Something else', 'Another concern']
+                                        ].map(([value, label, description]) => (
+                                            <button
+                                                key={value}
+                                                type="button"
+                                                className={`connekt-report-reason ${reportReason === value ? 'selected' : ''}`}
+                                                aria-pressed={reportReason === value}
+                                                onClick={() => setReportReason(value)}
+                                            >
+                                                <span>{label}</span>
+                                                <small>{description}</small>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </DialogContent>
+                                <DialogActions>
+                                    <Button onClick={() => setReportTarget(null)}>Cancel</Button>
+                                    <Button
+                                        variant="contained"
+                                        disabled={!reportTarget}
+                                        onClick={async () => {
+                                            const submitted = await moderateMessage(reportTarget, 'report', reportReason);
+                                            if (submitted) setReportTarget(null);
+                                        }}
+                                    >
+                                        Submit report
+                                    </Button>
+                                </DialogActions>
+                            </Dialog>
                         </div>
                     )}
                 </div>

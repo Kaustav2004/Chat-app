@@ -313,9 +313,19 @@
 }
 
 .connekt-message-bubble {
+  position: relative;
   border: 1px solid #334155;
   box-shadow: none !important;
   overflow-wrap: anywhere;
+}
+
+.connekt-message-row {
+  position: relative;
+}
+
+.connekt-message-row:hover,
+.connekt-message-row:focus-within {
+  z-index: 4;
 }
 
 .connekt-message-own {
@@ -329,6 +339,166 @@
   border-radius: 14px 14px 14px 4px !important;
   background: #1e293b !important;
   color: #e2e8f0 !important;
+}
+
+.connekt-message-quote {
+  border-color: #a5b4fc;
+  border-radius: 0 8px 8px 0;
+  background: rgba(15, 23, 42, 0.38);
+  color: #f8fafc;
+}
+
+.connekt-message-quote strong {
+  display: block;
+  margin-bottom: 2px;
+  color: #c7d2fe;
+}
+
+.connekt-reaction-list {
+  min-height: 28px;
+}
+
+.connekt-reaction-count {
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: rgba(15, 23, 42, 0.58);
+  color: #e2e8f0;
+  font-size: 12px;
+  line-height: 1;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.connekt-reaction-count:hover {
+  border-color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.35);
+}
+
+.connekt-message-toolbar {
+  position: absolute;
+  right: 6px;
+  bottom: calc(100% - 5px);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid #3b4960;
+  border-radius: 10px;
+  padding: 4px;
+  background: #111827;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.connekt-message-bubble:hover .connekt-message-toolbar,
+.connekt-message-bubble:focus-within .connekt-message-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+
+.connekt-toolbar-button {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  font-size: 17px;
+  line-height: 1;
+  transition: background 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.connekt-toolbar-button:hover,
+.connekt-toolbar-button:focus-visible {
+  background: #29364b;
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.connekt-toolbar-delete:hover {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+.connekt-reply-composer {
+  border: 1px solid #475569;
+  border-left: 3px solid #818cf8;
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+.connekt-reply-composer > div > div:first-child {
+  color: #c7d2fe;
+}
+
+.connekt-reply-composer > div > div:last-child {
+  color: #e2e8f0;
+}
+
+.connekt-reply-dismiss {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.connekt-reply-dismiss:hover {
+  background: #334155;
+  color: #fff;
+}
+
+.connekt-report-dialog .connekt-report-description {
+  margin-bottom: 14px;
+  color: #cbd5e1;
+}
+
+.connekt-report-reasons {
+  display: grid;
+  gap: 8px;
+}
+
+.connekt-report-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #0f172a;
+  color: #f1f5f9;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.connekt-report-reason small {
+  color: #94a3b8;
+}
+
+.connekt-report-reason:hover,
+.connekt-report-reason.selected {
+  border-color: #818cf8;
+  background: rgba(99, 102, 241, 0.15);
 }
 
 .connekt-chat-composer {
@@ -516,6 +686,14 @@
 
   .connekt-message-bubble {
     max-width: 88% !important;
+  }
+
+  .connekt-message-toolbar {
+    position: static;
+    margin-left: 2px;
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
   }
 
   .connekt-profile {
