@@ -8,6 +8,7 @@ import { useMediaQuery } from '@mui/material';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import SendRoundedIcon from '@mui/icons-material/SendRounded';
 import GroupAddIcon from '@mui/icons-material/GroupAdd';
+import ForumOutlinedIcon from '@mui/icons-material/ForumOutlined';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -65,6 +66,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [isUploading, setIsUploading] = useState(false);
     const [loadDp, setloadDp] = useState(false);
     const [backup, setBackup] = useState(false);
+    const searchUserInputRef = useRef(null);
 
     const StyledBadge = styled(Badge)(({ theme }) => ({
         '& .MuiBadge-badge': {
@@ -1949,6 +1951,7 @@ return (
                             variant="outlined"
                             className="flex-grow"
                             type="email"
+                            inputRef={searchUserInputRef}
                             value={receiverEmailID}
                             onChange={roomChangeHandler}
                             
@@ -2039,7 +2042,17 @@ return (
 
                     </div>   
                     
-                    {chats &&
+                    {chats && Object.keys(chats).length === 0 ? (
+                        <div className="connekt-empty-list">
+                            <span className="connekt-empty-list-icon">
+                                <ForumOutlinedIcon />
+                            </span>
+                            <p className="connekt-empty-list-title">No conversations yet</p>
+                            <p className="connekt-empty-list-copy">
+                                Search for someone above or create a group to start chatting.
+                            </p>
+                        </div>
+                    ) : chats &&
                         Object.entries(chats)
                             .sort(([, chatA], [, chatB]) => {
                             // Extract and parse the lastMessage time
@@ -2184,6 +2197,47 @@ return (
                                 </button>
                             </div>
                         )}
+
+                    {!currEmailID && (
+                        <div className="connekt-welcome">
+                            <div className="connekt-welcome-content">
+                                <div className="connekt-welcome-icon">
+                                    <ForumOutlinedIcon />
+                                </div>
+                                <p className="connekt-welcome-eyebrow">YOUR SPACE TO CONNECT</p>
+                                <Typography component="h1" className="connekt-welcome-title">
+                                    {chats && Object.keys(chats).length > 0
+                                        ? 'Choose a conversation'
+                                        : 'Start a conversation'}
+                                </Typography>
+                                <p className="connekt-welcome-copy">
+                                    {chats && Object.keys(chats).length > 0
+                                        ? 'Select someone from your messages to pick up where you left off, or start a new chat.'
+                                        : 'Find someone by email or create a group. Your conversations will stay together here.'}
+                                </p>
+                                <div className="connekt-welcome-actions">
+                                    <Button
+                                        variant="contained"
+                                        startIcon={<SearchOutlinedIcon />}
+                                        onClick={() => searchUserInputRef.current?.focus()}
+                                    >
+                                        Find someone
+                                    </Button>
+                                    <Button
+                                        variant="outlined"
+                                        startIcon={<GroupAddIcon />}
+                                        onClick={() => setopenGroupForm(true)}
+                                    >
+                                        Create a group
+                                    </Button>
+                                </div>
+                                <div className="connekt-welcome-note">
+                                    <span className="connekt-welcome-note-dot" />
+                                    Private, real-time conversations in one place
+                                </div>
+                            </div>
+                        </div>
+                    )}
 
                     {currEmailID && (
                         <div className="flex flex-col h-full">

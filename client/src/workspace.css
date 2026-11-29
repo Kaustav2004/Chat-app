@@ -126,6 +126,43 @@
   background: #6366f1;
 }
 
+.connekt-empty-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 8px 36px;
+  text-align: center;
+}
+
+.connekt-empty-list-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  margin-bottom: 12px;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  background: #172033;
+  color: #a5b4fc;
+}
+
+.connekt-empty-list-title {
+  margin: 0 0 6px;
+  color: #e2e8f0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.connekt-empty-list-copy {
+  max-width: 220px;
+  margin: 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .connekt-chat-main {
   position: relative;
   display: flex;
@@ -152,6 +189,115 @@
 
 .connekt-chat-header .MuiIconButton-root {
   color: #cbd5e1;
+}
+
+.connekt-welcome {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.connekt-welcome-content {
+  width: min(100%, 470px);
+}
+
+.connekt-welcome-icon {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  margin: 0 auto 22px;
+  border: 1px solid rgba(129, 140, 248, 0.3);
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(99, 102, 241, 0.2), rgba(30, 41, 59, 0.65));
+  color: #c7d2fe;
+}
+
+.connekt-welcome-icon .MuiSvgIcon-root {
+  font-size: 32px;
+}
+
+.connekt-welcome-eyebrow {
+  margin: 0 0 10px;
+  color: #a5b4fc;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.connekt-welcome-title.MuiTypography-root {
+  margin: 0;
+  color: #f8fafc;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.connekt-welcome-copy {
+  max-width: 410px;
+  margin: 12px auto 0;
+  color: #94a3b8;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.connekt-welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 26px;
+}
+
+.connekt-welcome-actions .MuiButton-root {
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.connekt-welcome-actions .MuiButton-contained {
+  background: #4f46e5;
+  color: #fff;
+  box-shadow: none;
+}
+
+.connekt-welcome-actions .MuiButton-contained:hover {
+  background: #4338ca;
+  box-shadow: none;
+}
+
+.connekt-welcome-actions .MuiButton-outlined {
+  border-color: #475569;
+  color: #e2e8f0;
+}
+
+.connekt-welcome-actions .MuiButton-outlined:hover {
+  border-color: #818cf8;
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.connekt-welcome-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 30px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.connekt-welcome-note-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: #818cf8;
 }
 
 .connekt-chat-messages {
@@ -337,9 +483,31 @@
     padding: 12px !important;
   }
 
+  .connekt-empty-list {
+    padding-bottom: 18px;
+  }
+
   .connekt-chat-main {
     flex-basis: 100%;
     padding: 8px !important;
+  }
+
+  .connekt-welcome {
+    padding: 28px 14px;
+  }
+
+  .connekt-welcome-copy {
+    font-size: 13px;
+  }
+
+  .connekt-welcome-actions {
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  .connekt-welcome-actions .MuiButton-root {
+    padding: 0 12px;
+    font-size: 13px;
   }
 
   .connekt-chat-messages {
