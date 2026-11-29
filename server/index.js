@@ -6,11 +6,10 @@ import dbConnect from './Config/Database.js';
 import authRoutes from './Routes/authRoutes.js';
 import chatRoutes from './Routes/chatRoutes.js';
 import dotenv from 'dotenv';
+import User from './Models/User.js';
 
 dotenv.config();
 
-const BACKEND_URL = process.env.BACKEND_URL;
-const BASE_URL =  process.env.BASE_URL;
 const app = express();
 const connectedUsers = new Map(); 
 
@@ -32,14 +31,6 @@ const io = new Server(server, {
   cors: corsOptions,
 });
 
-
-// const io = new Server(server, {
-//   cors: {
-//     origin: `${BASE_URL}`,
-//     methods: ['GET', 'POST'],
-//     credentials: true,
-//   },
-// });
 
 // Middlewares
 
@@ -85,33 +76,14 @@ io.on('connection', (socket) => {
 
       // upadte on db
       try {
-        const response = await fetch(`${BACKEND_URL}/api/v1/updateStatus`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ socketId: socket.id, status:"online" })
-        });
-
-        const data = await response.json();
-        if(!data.success){
-          console.log(data.message);
-        }
-      } catch (error) {
-        console.log(error);
-      }
-
-      // socket id in db
-      try {
-        const response = await fetch(`${BACKEND_URL}/api/v1/updateSocket`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ emailId: emailId, socketId: socket.id })
-        });
-
-        const data = await response.json();
-        if(!data.success){
-          console.log(data.message);
-        }
-        
+        await User.findOneAndUpdate(
+          { emailId },
+          {
+            socketId: socket.id,
+            socketIdExpiry: new Date(Date.now() + 12 * 60 * 60 * 1000),
+            currStatus: 'online'
+          }
+        );
       } catch (error) {
         console.log(error);
       }
@@ -175,46 +147,18 @@ io.on('connection', (socket) => {
     // Emit the "currStatus" event and update the database
     io.emit("currStatus", { userId: emailId, status: "offline" });
 
-    // upadte on db
     try {
-      // const response = await fetch(`${BACKEND_URL}/api/v1/updateStatus`, {
-      //   method: 'POST',
-      //   headers: { 'Content-Type': 'application/json' },
-      //   body: JSON.stringify({ socketId: socket.id, status:"offline" })
-      // });
-
-      // const data = await response.json();
-
-      // console.log(data);
-      // if(!data.success){
-      //   console.log(data.message);
-      // }
-      // else{
-        // console.log(data.response);
-        // const emailId = data.response.emailId;
-        // try {
-          const response = await fetch(`${BACKEND_URL}/api/v1/updateSocket`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({emailId:emailId, socketId:'None'})
-          });
-    
-          const data = await response.json();
-          if(!data.success){
-            console.log(data.message);
-          }
-          else{
-            // socket emit that ensure that user is offline
-            io.emit("currStatus", { userId: emailId, status: "offline" }); 
-          }
-          
-        // } catch (error) {
-        //   console.log(error);
-        // }
-        
-      // }
+      await User.findOneAndUpdate(
+        { emailId, socketId: socket.id },
+        {
+          socketId: 'None',
+          socketIdExpiry: new Date(0),
+          currStatus: 'offline'
+        }
+      );
+      io.emit("currStatus", { userId: emailId, status: "offline" });
     } catch (error) {
-      console.log(error);
+    console.log(error);
     }
   });
 });

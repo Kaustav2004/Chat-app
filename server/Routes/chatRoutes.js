@@ -1,7 +1,10 @@
 import express from 'express';
 import { addMember, backUpChat, checkGroupName, checkUser, createGroup, deleteAccount, deleteGroup, fetchGroupInfo, fetchGroupMessages, fetchStatus, getMyOfflineMessages, getUndeliveredMessages, groupMessageStore, imageUpload, makeAdmin, removeAdmin, removeMember, undeliveredMessageStore, updateName, updatePassword, updateSocket, updateStatus, uploadFile, uploadMiddleware } from '../Controllers/Chat.js';
+import requireAuth from '../Middleware/requireAuth.js';
 
 const router = express.Router();
+
+router.use(requireAuth);
 
 router.post("/checkUser", checkUser);
 router.post("/updateSocket",updateSocket);

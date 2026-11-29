@@ -42,3 +42,17 @@ grant in the sender account's Google Account security settings, then repeat the
 authorization with offline access and consent enabled. While the consent screen
 is in Testing, Google can expire refresh tokens after seven days. Public use of
 the `gmail.send` sensitive scope may require Google's OAuth verification.
+
+## API authentication
+
+Login returns a signed JWT. The client must send it on chat and profile API
+requests as `Authorization: Bearer <token>`. Those routes reject missing,
+expired, invalid, or deleted-account tokens. Signup, login, OTP, and password
+reset routes remain public.
+
+For account and group operations, the server uses the identity in the verified
+token and checks group membership or admin permissions where required. Do not
+trust an email or sender identity supplied in a request body.
+
+Socket.IO event authentication and room permissions are a separate step and
+are not covered by this API middleware yet.

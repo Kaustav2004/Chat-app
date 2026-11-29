@@ -47,12 +47,25 @@ export const checkUser = async (req, res) => {
     try {
         const {emailId} = req.body;
         const response = await User.findOne({emailId:emailId}).populate("groups");
-        console.log(response);
         if(response){
             response.password=undefined;
+            const userData = response.toObject();
+            delete userData.password;
+            delete userData.socketId;
+            delete userData.socketIdExpiry;
+            const responseData = emailId === req.auth.emailId
+                ? userData
+                : {
+                    _id: userData._id,
+                    fullName: userData.fullName,
+                    userName: userData.userName,
+                    profilePhoto: userData.profilePhoto,
+                    emailId: userData.emailId,
+                    currStatus: userData.currStatus
+                };
             return res.status(200).json({
                 success:true,
-                response:response,
+                response:responseData,
                 message:"User Found"
             })
         }
@@ -100,18 +113,27 @@ export const checkGroupName = async (req,res) => {
 
 export const createGroup = async (req,res) => {
     try{
-        const {groupName,members,groupProfilePic,admins} = req.body;
+        const {groupName,members,groupProfilePic} = req.body;
+        if (typeof groupName !== 'string' || !groupName.trim() || !Array.isArray(members)) {
+            return res.status(400).json({ success: false, message: 'A group name and member list are required' });
+        }
+        const groupMembers = [...new Set([...members, req.auth.emailId])];
+        const groupAdmins = [req.auth.emailId];
+        const existingMembers = await User.countDocuments({ emailId: { $in: groupMembers } });
+        if (existingMembers !== groupMembers.length) {
+            return res.status(400).json({ success: false, message: 'One or more group members do not exist' });
+        }
         
         const group = await Group.create({
             groupName,
-            members,
+            members: groupMembers,
             groupProfilePic,
-            admins
+            admins: groupAdmins
         });
         
         // Update each member to include this new group ID in their list of groups
         await Promise.all(
-            members.map(async (emailId) => {
+            groupMembers.map(async (emailId) => {
                 await User.findOneAndUpdate(
                     {emailId:emailId},
                     { $push: { groups: group._id } },
@@ -139,8 +161,19 @@ export const makeAdmin = async (req,res) => {
     const {groupId, userId} = req.body;
 
     try {
+        const group = await Group.findById(groupId);
+        if (!group) {
+            return res.status(404).json({ success: false, message: 'Group not found' });
+        }
+        if (!group.admins.includes(req.auth.emailId)) {
+            return res.status(403).json({ success: false, message: 'Only group admins can manage admins' });
+        }
+        if (!group.members.includes(userId)) {
+            return res.status(400).json({ success: false, message: 'User is not a group member' });
+        }
+
         await Group.findByIdAndUpdate(groupId,
-            { $push: { admins: userId } },
+            { $addToSet: { admins: userId } },
             {new:true}
         )
         return res.status(200).json({
@@ -160,8 +193,12 @@ export const removeAdmin = async (req,res) => {
 
     try {
         const group = await Group.findById(groupId);
-        console.log("groupInfo")
-        console.log(group);
+        if (!group) {
+            return res.status(404).json({ success: false, message: 'Group not found' });
+        }
+        if (!group.admins.includes(req.auth.emailId)) {
+            return res.status(403).json({ success: false, message: 'Only group admins can manage admins' });
+        }
         if(group.admins.length==1){
             return res.json({
                 success:false,
@@ -187,28 +224,48 @@ export const removeAdmin = async (req,res) => {
 export const imageUpload = async (req,res) => {
     try {
         const file = req.file;
-        const emailId = req.body.emailId;
-        const prevURL = req.body.prevURL;
         const type = req.body.type;
+        const targetId = type === 'Group' ? req.body.emailId : req.auth.emailId;
+        let previousURL;
+        if (!file) {
+            return res.status(400).json({ success: false, message: 'Image file is required' });
+        }
+
+        if (type === 'Group') {
+            const group = await Group.findById(targetId);
+            if (!group) {
+                return res.status(404).json({ success: false, message: 'Group not found' });
+            }
+            if (!group.admins.includes(req.auth.emailId)) {
+                return res.status(403).json({ success: false, message: 'Only group admins can update the group photo' });
+            }
+            previousURL = group.groupProfilePic;
+        } else {
+            const user = await User.findById(req.auth.userId).select('profilePhoto');
+            if (!user) {
+                return res.status(401).json({ success: false, message: 'Your account is no longer available' });
+            }
+            previousURL = user.profilePhoto;
+        }
 
         const filePath = path.join(uploadDir, file.filename);
         const url = await uploadCloudinary(filePath);
 
         // change in DB
         if(type=='Group'){
-            await Group.findByIdAndUpdate(emailId,{
+            await Group.findByIdAndUpdate(targetId,{
                 groupProfilePic:url.secure_url
             })
         }
         else{
-            await User.findOneAndUpdate({emailId:emailId},
+            await User.findOneAndUpdate({emailId:req.auth.emailId},
                 {profilePhoto:url.secure_url}
             )
         }
         
 
-        if(prevURL){
-            await deleteCloudinary(prevURL);
+        if (previousURL?.includes('res.cloudinary.com')) {
+            await deleteCloudinary(previousURL);
         }
 
         if (file.filename) {
@@ -234,10 +291,11 @@ export const uploadMiddleware = upload.single('file');
 export const uploadFile = async (req,res) => {
     try {
         const file = req.file;
+        if (!file) {
+            return res.status(400).json({ success: false, message: 'File is required' });
+        }
         const filePath = path.join(uploadDir, file.filename);
         const data = await uploadCloudinary(filePath);
-        console.log(data);
-
         if (file.filename) {
             deleteImage(file.filename);
         }
@@ -259,9 +317,9 @@ export const uploadFile = async (req,res) => {
 
 export const updateName = async (req,res) => {
     try {
-        const {emailId,fullName} = req.body;
+        const {fullName} = req.body;
         
-        await User.findOneAndUpdate({emailId:emailId},{
+        await User.findByIdAndUpdate(req.auth.userId,{
             fullName:fullName
         })
 
@@ -279,11 +337,11 @@ export const updateName = async (req,res) => {
 }
 
 export const updatePassword = async (req,res) => {
-    const {prevPass, newPass, emailId} = req.body;
+    const {prevPass, newPass} = req.body;
 
     try {
         // check prevpassword right or wrong
-        const userInfo = await User.findOne({emailId:emailId});
+        const userInfo = await User.findById(req.auth.userId);
         const isMatch = await bcrypt.compare(prevPass, userInfo.password);
         if(!isMatch){
             return res.status(400).json({
@@ -293,7 +351,7 @@ export const updatePassword = async (req,res) => {
         }
 
         const hashPassword = await bcrypt.hash(newPass, 10);
-        const updatedUser = await User.findOneAndUpdate({emailId:emailId},{
+        await User.findByIdAndUpdate(req.auth.userId,{
             password:hashPassword
         },{new:true});
 
@@ -312,9 +370,12 @@ export const updatePassword = async (req,res) => {
 
 export const deleteAccount = async (req,res) => {
     try {
-        const {emailId} = req.body;
-        const user = await User.findOne({emailId:emailId});
-        const result = await User.findOneAndDelete({emailId:emailId});
+        const emailId = req.auth.emailId;
+        const user = await User.findById(req.auth.userId);
+        if (!user) {
+            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
+        }
+        const result = await User.findByIdAndDelete(req.auth.userId);
 
         if (result) {
             // remove from all added group and delete dp from cloudinary
@@ -324,7 +385,7 @@ export const deleteAccount = async (req,res) => {
             // Remove user from all groups
             await Group.updateMany(
                 { members: emailId },
-                { $pull: { members: emailId } }
+                { $pull: { members: emailId, admins: emailId } }
             );
 
             return res.status(200).json({
@@ -350,15 +411,20 @@ export const deleteAccount = async (req,res) => {
 
 export const updateStatus = async (req,res)=>{
     try{
-        const {socketId,status} = req.body;
-        const response = await User.findOneAndUpdate({socketId:socketId},{
+        const {status} = req.body;
+        if (!['online', 'offline'].includes(status)) {
+            return res.status(400).json({ success: false, message: 'Invalid status' });
+        }
+        const response = await User.findByIdAndUpdate(req.auth.userId,{
             currStatus:status
         },{new:true})
 
+        if (!response) {
+            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
+        }
         return res.status(200).json({
             success:true,
-            message:"status updated Successfully",
-            response: response
+            message:"Status updated successfully"
         })
 
     }
@@ -372,7 +438,7 @@ export const updateStatus = async (req,res)=>{
 }
 
 export const updateSocket = async (req,res) => {
-    const {emailId,socketId} = req.body;
+    const {socketId} = req.body;
     try {
         let expiryTime = new Date(Date.now() + 12 * 60 * 60 * 1000);
         let currStatus = 'online';
@@ -380,7 +446,7 @@ export const updateSocket = async (req,res) => {
             currStatus='offline';
             expiryTime=-1;
         }
-        const response = await User.findOneAndUpdate({emailId:emailId},{
+        const response = await User.findByIdAndUpdate(req.auth.userId,{
                 socketId:socketId,
                 socketIdExpiry: expiryTime,
                 currStatus:currStatus
@@ -433,6 +499,12 @@ export const fetchGroupInfo = async (req,res) => {
 
     try {
         const response = await Group.findById(id);
+        if (!response) {
+            return res.status(404).json({ success: false, message: 'Group not found' });
+        }
+        if (!response.members.includes(req.auth.emailId)) {
+            return res.status(403).json({ success: false, message: 'You are not a member of this group' });
+        }
         return res.status(200).json({
             success:true,
             message:"Successfully fetched group info",
@@ -449,6 +521,20 @@ export const fetchGroupInfo = async (req,res) => {
 export const addMember = async (req,res) => {
     try {
         const {groupId,newMember} = req.body;
+        const group = await Group.findById(groupId);
+        if (!group) {
+            return res.status(404).json({ success: false, message: 'Group not found' });
+        }
+        if (!group.admins.includes(req.auth.emailId)) {
+            return res.status(403).json({ success: false, message: 'Only group admins can add members' });
+        }
+        if (group.members.includes(newMember)) {
+            return res.status(409).json({ success: false, message: 'User is already a group member' });
+        }
+        const user = await User.findOne({ emailId: newMember }).select('_id');
+        if (!user) {
+            return res.status(404).json({ success: false, message: 'User not found' });
+        }
 
         // add in group
         const upadtedGroup = await Group.findByIdAndUpdate( groupId,
@@ -488,11 +574,14 @@ export const removeMember = async (req, res) => {
         if (!group.members.includes(member)) {
             return res.status(400).json({ success: false, message: "Member not in group" });
         }
+        if (req.auth.emailId !== member && !group.admins.includes(req.auth.emailId)) {
+            return res.status(403).json({ success: false, message: 'Only group admins can remove other members' });
+        }
 
         // Remove member from the group
         const updatedGroup = await Group.findByIdAndUpdate(
             groupId,
-            { $pull: { members: member } },
+            { $pull: { members: member, admins: member } },
             { new: true }
         );
 
@@ -532,7 +621,7 @@ export const removeMember = async (req, res) => {
 };
 
 export const deleteGroup = async (req,res) => {
-    const {groupId, userId} = req.body;
+    const {groupId} = req.body;
 
     try {
         // check group exist or not
@@ -545,7 +634,7 @@ export const deleteGroup = async (req,res) => {
             })
         }
         // userId is admin or not
-        const isAdmin = group.admins.some(admin => admin === userId);
+        const isAdmin = group.admins.includes(req.auth.emailId);
 
         if(!isAdmin){
             return res.status(401).json({
@@ -559,7 +648,7 @@ export const deleteGroup = async (req,res) => {
             group.members.map(async (member) => {
                 const user = await User.findOne({ emailId: member });
                 if (user) {
-                    const newGroups = user.groups.filter((group) => group !== groupId);
+                    const newGroups = user.groups.filter((userGroup) => userGroup.toString() !== groupId);
                     await User.findOneAndUpdate(
                         { emailId: member },
                         { groups: newGroups }
@@ -588,9 +677,10 @@ export const deleteGroup = async (req,res) => {
 }
 
 export const undeliveredMessageStore = async (req,res) => {
-    const {senderId, fullName, receiverIds, message, messageId, time, type, isSeen, messageStoreId} = req.body;
+    const {receiverIds, message, messageId, time, type, isSeen, messageStoreId} = req.body;
+    const senderId = req.auth.emailId;
 
-    if (!senderId || !fullName || !receiverIds || receiverIds.length === 0 || !message || !messageId || !time || !type || !messageStoreId) {
+    if (!Array.isArray(receiverIds) || receiverIds.length === 0 || message == null || !messageId || !time || !type || !messageStoreId) {
         return res.status(400).json({
           success: false,
           message: "Missing required fields",
@@ -598,9 +688,16 @@ export const undeliveredMessageStore = async (req,res) => {
     }
 
     try {
+        const sender = await User.findById(req.auth.userId).select('fullName');
+        if (!sender) {
+            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
+        }
+        if (message === '' || (Array.isArray(message) && message.length === 0)) {
+            return res.status(400).json({ success: false, message: 'Message content is required' });
+        }
         const undeliveredMessage = await UndeliverdMessage.create({
             senderId,
-            fullName,
+            fullName: sender.fullName,
             receiverIds,
             message,
             messageId,
@@ -626,14 +723,7 @@ export const undeliveredMessageStore = async (req,res) => {
 }
 
 export const getUndeliveredMessages = async (req,res) => {
-
-    const { receiverId } = req.body;
-
-    if (!receiverId) {
-      return res.status(400).json({ 
-        message: "receiverId is required" 
-      });
-    }
+    const receiverId = req.auth.emailId;
 
     try {
         // Fetch messages where the receiverIds array contains the specified receiverId
@@ -672,14 +762,7 @@ export const getUndeliveredMessages = async (req,res) => {
 }
 
 export const getMyOfflineMessages = async (req,res) => {
-    const {senderId} = req.body;
-
-    if(!senderId) {
-        return res.status(400).json({
-            success:false,
-            message:"Required Field missing"
-        })
-    }
+    const senderId = req.auth.emailId;
 
     try {
         const messages = await UndeliverdMessage.find({senderId:senderId});
@@ -709,9 +792,28 @@ export const getMyOfflineMessages = async (req,res) => {
 export const groupMessageStore = async (req,res) => {
     const {message, groupId} = req.body;
     try {
+        const group = await Group.findById(groupId);
+        if (!group) {
+            return res.status(404).json({ success: false, message: 'Group not found' });
+        }
+        if (!group.members.includes(req.auth.emailId)) {
+            return res.status(403).json({ success: false, message: 'You are not a member of this group' });
+        }
+        const sender = await User.findById(req.auth.userId).select('fullName');
+        if (!sender) {
+            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
+        }
+        if (!message || (Array.isArray(message) && message.length === 0)) {
+            return res.status(400).json({ success: false, message: 'Message content is required' });
+        }
+        const messages = (Array.isArray(message) ? message : [message]).map((item) => ({
+            ...item,
+            sender: sender.fullName,
+            senderEmail: req.auth.emailId
+        }));
         const addMessage = await Group.findByIdAndUpdate(groupId,
             {
-                $push:{messages:message}
+                $push:{messages: { $each: messages }}
             }
         )
         
@@ -745,6 +847,9 @@ export const fetchGroupMessages = async (req,res) => {
                 message: "This group is not available"
             })
         }
+        if (!groupInfo.members.includes(req.auth.emailId)) {
+            return res.status(403).json({ success: false, message: 'You are not a member of this group' });
+        }
 
         return res.status(200).json({
             success:true,
@@ -761,8 +866,8 @@ export const fetchGroupMessages = async (req,res) => {
 
 export const backUpChat = async (req,res)=>{
     try{
-        const {emailId,chats} = req.body;
-        const updatedUser = await User.findOneAndUpdate({emailId: emailId},{
+        const {chats} = req.body;
+        const updatedUser = await User.findByIdAndUpdate(req.auth.userId,{
             chats:chats
         })
 

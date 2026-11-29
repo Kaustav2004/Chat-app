@@ -25,6 +25,7 @@ import '@react-pdf-viewer/core/lib/styles/index.css';
 import PdfPreview from '../Util/PdfViewer';
 import BackupIcon from '@mui/icons-material/Backup';
 import PublishIcon from '@mui/icons-material/Publish';
+import authenticatedFetch from '../Util/authenticatedFetch';
 
 const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const { emailId } = useParams();
@@ -115,7 +116,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     
         const fetchUserInfo = async () => {
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ emailId: emailId }),
@@ -197,7 +198,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 try {
                     const promises = Object.keys(chats).map(async (email) => {
                         if(chats[email]?.type !== 'Group'){
-                            const response = await fetch(`${BackendUrl}/api/v1/fetchStatus`, {
+                            const response = await authenticatedFetch(`${BackendUrl}/api/v1/fetchStatus`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ emailId: email }),
@@ -239,7 +240,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
         const fetchUndeliveredMessages = async () => {
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/getUndeliveredMessage`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/getUndeliveredMessage`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ receiverId: emailId }),
@@ -290,7 +291,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
         const fetchMyOfflineMessagesStatus = async () => {
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/getMyOfflineMessages`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/getMyOfflineMessages`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ senderId: emailId }),
@@ -337,13 +338,13 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             const updateStatus = async () =>{
                 try {
 
-                    const response1 = await fetch(`${BackendUrl}/api/v1/updateSocket`, {
+                    const response1 = await authenticatedFetch(`${BackendUrl}/api/v1/updateSocket`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ emailId: emailId, socketId: newSocket.id })
                     });
                     
-                   const response = await fetch(`${BackendUrl}/api/v1/updateStatus`, {
+                   const response = await authenticatedFetch(`${BackendUrl}/api/v1/updateStatus`, {
                        method: 'POST',
                        headers: { 'Content-Type': 'application/json' },
                        body: JSON.stringify({ socketId: newSocket.id, status:"online" })
@@ -376,7 +377,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             
             Object.keys(allRooms).map( async (room) => {
                 if(chats[allRooms[room]] && chats[allRooms[room]]?.type==='Group'){
-                    const response = await fetch(`${BackendUrl}/api/v1/fetchGroupMessages`, {
+                    const response = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupMessages`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ groupId:allRooms[room]})
@@ -442,7 +443,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             else{
                 // store in DB
                 try {
-                    const response = await fetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
+                    const response = await authenticatedFetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ 
@@ -564,7 +565,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
                 // add to db also
                 try {
-                    await fetch(`${BackendUrl}/api/v1/groupMessageStore`, {
+                    await authenticatedFetch(`${BackendUrl}/api/v1/groupMessageStore`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ groupId:currEmailID, message: messageObject })
@@ -594,7 +595,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const getUserInfo = async (email)=> {
 
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ emailId: email })
@@ -626,7 +627,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 return;
             }
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ emailId: receiverEmailID })
@@ -847,7 +848,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         if(!groupFormData.members.includes(emailInput)){
             try {
                 // Call the backend API to check if the email exists
-                const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ emailId: emailInput })
@@ -904,7 +905,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
             // db call for store group data
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/createGroup`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/createGroup`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(
@@ -986,7 +987,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         setprofileSkeleton(true);
 
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ emailId: email })
@@ -1018,7 +1019,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         setprofileSkeleton(true);
 
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: groupId })
@@ -1052,7 +1053,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const addMemberHandler = async () => {
         // first find new member is in db or not
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ emailId: newMember })
@@ -1061,7 +1062,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             const data = await response.json();
 
             // check group id and is the user is already in group
-            const response2 = await fetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
+            const response2 = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: currEmailID })
@@ -1083,7 +1084,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             }
             if(data.success){
                 try {
-                    const response = await fetch(`${BackendUrl}/api/v1/addMember`, {
+                    const response = await authenticatedFetch(`${BackendUrl}/api/v1/addMember`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ groupId: currEmailID, newMember: newMember })
@@ -1125,7 +1126,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const removeMemberHandler = async () => {
         // first find member is in db or not
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ emailId: newMember })
@@ -1134,7 +1135,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             const data = await response.json();
 
             // check group id and is the user is in group or not
-            const response2 = await fetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
+            const response2 = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: currEmailID })
@@ -1156,7 +1157,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             }
             if(data.success){
                 try {
-                    const response = await fetch(`${BackendUrl}/api/v1/removeMember`, {
+                    const response = await authenticatedFetch(`${BackendUrl}/api/v1/removeMember`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ groupId: currEmailID, member: newMember })
@@ -1201,7 +1202,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const leftGroupHandler = async () => {
         // first find member is in db or not
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ emailId: emailId })
@@ -1210,7 +1211,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             const data = await response.json();
 
             // check group id and is the user is in group or not
-            const response2 = await fetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
+            const response2 = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: currEmailID })
@@ -1230,7 +1231,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             }
             if(data.success){
                 try {
-                    const response = await fetch(`${BackendUrl}/api/v1/removeMember`, {
+                    const response = await authenticatedFetch(`${BackendUrl}/api/v1/removeMember`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ groupId: currEmailID, member: emailId })
@@ -1272,7 +1273,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const makeAdminHandler = async () => {
         try {
             // check user is in group or not
-            const response1 = await fetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
+            const response1 = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: currEmailID })
@@ -1288,7 +1289,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 // check user is already added or not
                 if(data1.response.members.includes(newMember) && !data1.response.admins.includes(newMember)){
                    try {
-                        const response = await fetch(`${BackendUrl}/api/v1/makeAdmin`, {
+                        const response = await authenticatedFetch(`${BackendUrl}/api/v1/makeAdmin`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ groupId:currEmailID,userId: newMember })
@@ -1320,7 +1321,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const removeAdminHandler = async () => {
         try {
             // check user is in group or not
-            const response1 = await fetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
+            const response1 = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupInfo`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id: currEmailID })
@@ -1336,7 +1337,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 // check user is already added or not
                 if(data1.response.admins.includes(newMember)){
                    try {
-                        const response = await fetch(`${BackendUrl}/api/v1/removeAdmin`, {
+                        const response = await authenticatedFetch(`${BackendUrl}/api/v1/removeAdmin`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ groupId:currEmailID,userId: newMember })
@@ -1380,7 +1381,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
             // make backend call and recieve url will set on profilePic
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/fileUpload`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/fileUpload`, {
                     method: 'POST',
                     body: formData,
                 });
@@ -1414,7 +1415,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     else{
                         // store in DB
                         try {
-                            const response1 = await fetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
+                            const response1 = await authenticatedFetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ 
@@ -1499,7 +1500,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
             // make backend call and recieve url will set on profilePic
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/fileUpload`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/fileUpload`, {
                     method: 'POST',
                     body: formData,
                 });
@@ -1565,7 +1566,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     }]
 
                     try {
-                        await fetch(`${BackendUrl}/api/v1/groupMessageStore`, {
+                        await authenticatedFetch(`${BackendUrl}/api/v1/groupMessageStore`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ groupId:currEmailID, message: messageObject })
@@ -1588,7 +1589,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const deleteGroupHandler = async () => {
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/deleteGroup`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/deleteGroup`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ groupId: currEmailID, userId: emailId })
@@ -1620,7 +1621,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
             // make backend call and recieve url will set on profilePic
             try {
-                const response = await fetch(`${BackendUrl}/api/v1/imageUpload`, {
+                const response = await authenticatedFetch(`${BackendUrl}/api/v1/imageUpload`, {
                     method: 'POST',
                     body: formData,
                 });
@@ -1645,7 +1646,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const backUpHandler = async () => {
         setBackup(true);
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/backUpChat`, {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/backUpChat`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ emailId: emailId, chats:chats})
@@ -1823,7 +1824,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 // });
                 const userStatusUpadte = async (currEmailID) => {
                     try {
-                        const response = await fetch(`${BackendUrl}/api/v1/checkUser`, {
+                        const response = await authenticatedFetch(`${BackendUrl}/api/v1/checkUser`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ emailId: currEmailID }),

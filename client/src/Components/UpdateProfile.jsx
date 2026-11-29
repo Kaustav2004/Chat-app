@@ -8,6 +8,7 @@ import { useSnackbar } from 'notistack';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { Camera, User, Mail, Lock, Key, Trash2, ArrowLeft, Check, ShieldCheck, AlertTriangle } from 'lucide-react';
+import authenticatedFetch from '../Util/authenticatedFetch';
 
 const UpdateProfile = ({ emailIdCurr }) => {
     const BACKEND_URL = import.meta.env.VITE_BASE_URL;
@@ -28,7 +29,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
     const userDetails = async () => {
         setloading(true);
         try {
-            const response = await fetch(`${BACKEND_URL}/api/v1/checkUser`, {
+            const response = await authenticatedFetch(`${BACKEND_URL}/api/v1/checkUser`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ emailId: emailId })
@@ -64,7 +65,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
             formData.append('prevURL', userData.profilePic);
 
             try {
-                const response = await fetch(`${BACKEND_URL}/api/v1/imageUpload`, {
+                const response = await authenticatedFetch(`${BACKEND_URL}/api/v1/imageUpload`, {
                     method: 'POST',
                     body: formData,
                 });
@@ -88,7 +89,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
 
     const handleDeleteAccount = async () => {
         try {
-            const response = await fetch(`${BACKEND_URL}/api/v1/deleteAccount`, {
+            const response = await authenticatedFetch(`${BACKEND_URL}/api/v1/deleteAccount`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -112,7 +113,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
 
     const updateName = async () => {
         try {
-            const response = await fetch(`${BACKEND_URL}/api/v1/updateName`, {
+            const response = await authenticatedFetch(`${BACKEND_URL}/api/v1/updateName`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -165,7 +166,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
             return;
         }
         try {
-            const response = await fetch(`${BACKEND_URL}/api/v1/updatePassword`, {
+            const response = await authenticatedFetch(`${BACKEND_URL}/api/v1/updatePassword`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
