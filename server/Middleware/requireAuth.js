@@ -16,15 +16,17 @@ const requireAuth = async (req, res, next) => {
 
     try {
         const payload = jwt.verify(token, process.env.JWT_SECRET);
-        if (typeof payload !== 'object' || !payload.id || !payload.email) {
+        if (!payload || typeof payload !== 'object' || !payload.id || !payload.email) {
             return res.status(401).json({
                 success: false,
                 message: 'Invalid login token'
             });
         }
 
-        const user = await User.findById(payload.id).select('_id emailId');
-        if (!user || user.emailId !== payload.email) {
+        const user = await User.findById(payload.id).select('_id emailId tokenVersion');
+        const tokenVersion = payload.tokenVersion ?? 0;
+        if (!user || user.emailId !== payload.email ||
+            !Number.isInteger(tokenVersion) || tokenVersion !== (user.tokenVersion ?? 0)) {
             return res.status(401).json({
                 success: false,
                 message: 'Your login is no longer valid'

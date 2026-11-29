@@ -55,7 +55,7 @@ test('rejects a token when its account email no longer matches', async () => {
 
 test('attaches the database user identity for a valid token', async () => {
     User.findById = () => ({
-        select: async () => ({ _id: userId, emailId, fullName: 'Test User' })
+        select: async () => ({ _id: userId, emailId, fullName: 'Test User', tokenVersion: 0 })
     });
     const token = jwt.sign({ id: userId, email: emailId }, process.env.JWT_SECRET, { expiresIn: '1m' });
 
@@ -65,6 +65,21 @@ test('attaches the database user identity for a valid token', async () => {
         id: userId,
         emailId,
         fullName: 'Test User',
+        tokenVersion: 0,
         expiresAt: jwt.decode(token).exp * 1000
     });
+});
+
+test('rejects a socket token revoked by a password change or logout', async () => {
+    User.findById = () => ({
+        select: async () => ({ _id: userId, emailId, fullName: 'Test User', tokenVersion: 2 })
+    });
+    const token = jwt.sign(
+        { id: userId, email: emailId, tokenVersion: 1 },
+        process.env.JWT_SECRET,
+        { expiresIn: '1m' }
+    );
+
+    const { authError } = await attemptAuthentication(token);
+    assert.equal(authError?.message, 'Invalid authentication token');
 });

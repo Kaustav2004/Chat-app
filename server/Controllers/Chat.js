@@ -5,42 +5,51 @@ import multer from 'multer';
 import { deleteCloudinary } from '../Util/deleteCloudinary.js';
 import path from 'path';
 import fs from 'fs';
-import { dirname } from 'path';
-import { fileURLToPath } from 'url';
 import mongoose from "mongoose";
 import UndeliverdMessage from '../Models/UndeliveredMessage.js';
 import bcrypt from 'bcryptjs';
+import ResetPasswordToken from '../Models/ResetPasswordToken.js';
+import { randomUUID } from 'node:crypto';
+import { fileTypeFromFile } from 'file-type';
+import { disconnectUserSockets } from '../Realtime.js';
+import { isValidPassword } from '../Util/validation.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
 const uploadDir = path.join(process.cwd(), 'uploads');
 if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir);
+    fs.mkdirSync(uploadDir, { recursive: true });
 }
 
 const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, 'uploads/');
+    destination: (_req, _file, cb) => {
+        cb(null, uploadDir);
     },
-    filename: (req, file, cb) => {
-        cb(null, Date.now() + path.extname(file.originalname));
+    filename: (_req, file, cb) => {
+        const extension = path.extname(file.originalname).toLowerCase();
+        const safeExtension = /^\.[a-z0-9]{1,10}$/.test(extension) ? extension : '';
+        cb(null, `${randomUUID()}${safeExtension}`);
     }
 });
 
-const upload = multer({ storage });
+const upload = multer({
+    storage,
+    limits: {
+        fileSize: 5 * 1024 * 1024,
+        files: 1,
+        fields: 4,
+        fieldSize: 16 * 1024,
+        parts: 5
+    }
+});
 
 // Function to delete an image file
-const deleteImage = (filename) => {
-    const filePath = path.join(__dirname, '../uploads', filename);
-    // console.log(filePath);
-
-    fs.unlink(filePath, (err) => {
-        if (err) {
-            // console.error('Error deleting file:', err);
-            return { success: false, message: 'File deletion failed.' };
+const deleteImage = async (filename) => {
+    try {
+        await fs.promises.unlink(path.join(uploadDir, filename));
+    } catch (error) {
+        if (error.code !== 'ENOENT') {
+            console.error('Unable to remove temporary upload:', error);
         }
-        // console.log('File deleted successfully:', filename);
-    });
+    }
 };
 
 export const checkUser = async (req, res) => {
@@ -53,6 +62,7 @@ export const checkUser = async (req, res) => {
             delete userData.password;
             delete userData.socketId;
             delete userData.socketIdExpiry;
+            delete userData.tokenVersion;
             const responseData = emailId === req.auth.emailId
                 ? userData
                 : {
@@ -221,18 +231,32 @@ export const removeAdmin = async (req,res) => {
    
 }
 
-export const imageUpload = async (req,res) => {
+export const imageUpload = async (req, res) => {
+    const file = req.file;
+    if (!file) {
+        return res.status(400).json({ success: false, message: 'Image file is required' });
+    }
+
     try {
-        const file = req.file;
-        const type = req.body.type;
-        const targetId = type === 'Group' ? req.body.emailId : req.auth.emailId;
-        let previousURL;
-        if (!file) {
-            return res.status(400).json({ success: false, message: 'Image file is required' });
+        const detectedType = await fileTypeFromFile(file.path);
+        if (!detectedType?.mime.startsWith('image/') || detectedType.mime === 'image/svg+xml') {
+            return res.status(400).json({
+                success: false,
+                message: 'Only valid raster image files are allowed'
+            });
         }
 
+        const { type, emailId: groupId } = req.body || {};
+        if (type !== 'Group' && type !== 'Personal') {
+            return res.status(400).json({ success: false, message: 'Invalid image target' });
+        }
+
+        let previousURL;
         if (type === 'Group') {
-            const group = await Group.findById(targetId);
+            if (typeof groupId !== 'string' || !mongoose.isValidObjectId(groupId)) {
+                return res.status(400).json({ success: false, message: 'A valid group ID is required' });
+            }
+            const group = await Group.findById(groupId);
             if (!group) {
                 return res.status(404).json({ success: false, message: 'Group not found' });
             }
@@ -248,70 +272,72 @@ export const imageUpload = async (req,res) => {
             previousURL = user.profilePhoto;
         }
 
-        const filePath = path.join(uploadDir, file.filename);
-        const url = await uploadCloudinary(filePath);
+        const uploadResult = await uploadCloudinary(file.path, { resource_type: 'image' });
+        const imageUrl = uploadResult.secure_url;
 
-        // change in DB
-        if(type=='Group'){
-            await Group.findByIdAndUpdate(targetId,{
-                groupProfilePic:url.secure_url
-            })
+        if (type === 'Group') {
+            await Group.findByIdAndUpdate(groupId, { groupProfilePic: imageUrl });
+        } else {
+            await User.findByIdAndUpdate(req.auth.userId, { profilePhoto: imageUrl });
         }
-        else{
-            await User.findOneAndUpdate({emailId:req.auth.emailId},
-                {profilePhoto:url.secure_url}
-            )
-        }
-        
 
         if (previousURL?.includes('res.cloudinary.com')) {
             await deleteCloudinary(previousURL);
         }
 
-        if (file.filename) {
-            deleteImage(file.filename);
-        }
-
         return res.status(200).json({
-            success:true,
-            message:"Image Updated",
-            response:url.secure_url
-        })
+            success: true,
+            message: 'Image Updated',
+            response: imageUrl
+        });
     } catch (error) {
-        console.error(error);
+        console.error('Image upload failed:', error);
         return res.status(500).json({
             success: false,
-            message: error.message
+            message: 'Unable to upload image'
         });
+    } finally {
+        await deleteImage(file.filename);
     }
-} 
+};
 
-export const uploadMiddleware = upload.single('file');
+const singleFileUpload = upload.single('file');
+export const uploadMiddleware = (req, res, next) => {
+    singleFileUpload(req, res, (error) => {
+        if (error instanceof multer.MulterError) {
+            const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+            return res.status(status).json({
+                success: false,
+                message: error.code === 'LIMIT_FILE_SIZE'
+                    ? 'Files must be 5 MiB or smaller'
+                    : 'Invalid upload'
+            });
+        }
+        return error ? next(error) : next();
+    });
+};
 
-export const uploadFile = async (req,res) => {
+export const uploadFile = async (req, res) => {
+    const file = req.file;
+    if (!file) {
+        return res.status(400).json({ success: false, message: 'File is required' });
+    }
+
     try {
-        const file = req.file;
-        if (!file) {
-            return res.status(400).json({ success: false, message: 'File is required' });
-        }
-        const filePath = path.join(uploadDir, file.filename);
-        const data = await uploadCloudinary(filePath);
-        if (file.filename) {
-            deleteImage(file.filename);
-        }
-
+        const data = await uploadCloudinary(file.path);
         return res.status(200).json({
-            success:true,
-            message:"File uploaded Successfully",
-            url:data.url
-        })
-
+            success: true,
+            message: 'File uploaded Successfully',
+            url: data.secure_url
+        });
     } catch (error) {
-        console.log(error);
+        console.error('File upload failed:', error);
         return res.status(500).json({
-            success:false,
-            message:error
-        })
+            success: false,
+            message: 'Unable to upload file'
+        });
+    } finally {
+        await deleteImage(file.filename);
     }
 }
 
@@ -337,11 +363,21 @@ export const updateName = async (req,res) => {
 }
 
 export const updatePassword = async (req,res) => {
-    const {prevPass, newPass} = req.body;
+    const { prevPass, newPass } = req.body || {};
+    if (typeof prevPass !== 'string' || !prevPass || Buffer.byteLength(prevPass, 'utf8') > 72 ||
+        !isValidPassword(newPass)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Please provide your current password and a valid new password'
+        });
+    }
 
     try {
         // check prevpassword right or wrong
         const userInfo = await User.findById(req.auth.userId);
+        if (!userInfo) {
+            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
+        }
         const isMatch = await bcrypt.compare(prevPass, userInfo.password);
         if(!isMatch){
             return res.status(400).json({
@@ -351,18 +387,28 @@ export const updatePassword = async (req,res) => {
         }
 
         const hashPassword = await bcrypt.hash(newPass, 10);
-        await User.findByIdAndUpdate(req.auth.userId,{
-            password:hashPassword
-        },{new:true});
+        await User.findByIdAndUpdate(req.auth.userId, {
+            $set: {
+                password: hashPassword,
+                socketId: 'None',
+                socketIdExpiry: new Date(0),
+                currStatus: 'offline'
+            },
+            $inc: { tokenVersion: 1 }
+        });
+        await ResetPasswordToken.deleteMany({ emailId: req.auth.emailId });
+        disconnectUserSockets(req.auth.emailId);
+        res.clearCookie('token', { path: '/' });
 
         return res.status(200).json({
             success:true,
             message:"Password Updated Successfully"
         })
     } catch (error) {
+        console.error('Password update failed:', error);
         return res.status(500).json({
             success:false,
-            message:error
+            message:'Unable to update password'
         })
     }
     

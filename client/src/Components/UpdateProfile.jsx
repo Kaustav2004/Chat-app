@@ -56,7 +56,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
 
     const handleImageChange = async (event) => {
         setloadDp(true);
-        const file = event.target.files[0];
+        const file = event.target.files?.[0];
         if (file) {
             const formData = new FormData();
             formData.append('file', file);
@@ -71,6 +71,9 @@ const UpdateProfile = ({ emailIdCurr }) => {
                 });
 
                 const data = await response.json();
+                if (!response.ok || !data.success || !data.response) {
+                    throw new Error(data.message || 'Image upload failed');
+                }
 
                 setuserData((prevData) => ({
                     ...prevData,
@@ -80,9 +83,11 @@ const UpdateProfile = ({ emailIdCurr }) => {
                 enqueueSnackbar('Profile picture updated!', { variant: 'success' });
 
             } catch (error) {
-                console.log(error);
+                enqueueSnackbar(error.message || 'Image upload failed', { variant: 'error' });
             }
 
+            setloadDp(false);
+        } else {
             setloadDp(false);
         }
     };

@@ -9,12 +9,14 @@ const authenticateSocket = async (socket, next) => {
 
     try {
         const payload = jwt.verify(token, process.env.JWT_SECRET);
-        if (typeof payload !== 'object' || !payload.id || !payload.email || !payload.exp) {
+        if (!payload || typeof payload !== 'object' || !payload.id || !payload.email || !payload.exp) {
             return next(new Error('Invalid authentication token'));
         }
 
-        const user = await User.findById(payload.id).select('_id emailId fullName');
-        if (!user || user.emailId !== payload.email) {
+        const user = await User.findById(payload.id).select('_id emailId fullName tokenVersion');
+        const tokenVersion = payload.tokenVersion ?? 0;
+        if (!user || user.emailId !== payload.email ||
+            !Number.isInteger(tokenVersion) || tokenVersion !== (user.tokenVersion ?? 0)) {
             return next(new Error('Invalid authentication token'));
         }
 
@@ -22,6 +24,7 @@ const authenticateSocket = async (socket, next) => {
             id: user._id.toString(),
             emailId: user.emailId,
             fullName: user.fullName,
+            tokenVersion,
             expiresAt: payload.exp * 1000
         };
         return next();

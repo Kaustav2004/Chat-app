@@ -10,16 +10,19 @@ import User from './Models/User.js';
 import Group from './Models/Group.js';
 import UndeliverdMessage from './Models/UndeliveredMessage.js';
 import authenticateSocket from './Middleware/authenticateSocket.js';
+import { registerSocketServer } from './Realtime.js';
 
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 // Create server
 
 const corsOptions = {
   origin: '*',
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   credentials: true,
+  exposedHeaders: ['Retry-After'],
 };
 
 // Express CORS
@@ -32,6 +35,7 @@ const io = new Server(server, {
   cors: corsOptions,
 });
 
+registerSocketServer(io);
 io.use(authenticateSocket);
 
 // Middlewares
@@ -205,23 +209,29 @@ io.on('connection', (socket) => {
 
   socket.on('logout', async (acknowledge) => {
     try {
-      const result = await User.findOneAndUpdate(
-        { _id: user.id, socketId: socket.id },
+      const result = await User.findByIdAndUpdate(
+        user.id,
         {
-          socketId: 'None',
-          socketIdExpiry: new Date(0),
-          currStatus: 'offline'
-        }
+          $set: {
+            socketId: 'None',
+            socketIdExpiry: new Date(0),
+            currStatus: 'offline'
+          },
+          $inc: { tokenVersion: 1 }
+        },
+        { new: true }
       );
       if (result) {
+        if (typeof acknowledge === 'function') acknowledge({ success: true });
+        io.in(user.emailId).disconnectSockets(true);
         io.emit('currStatus', { userId: user.emailId, status: 'offline' });
+        return;
       }
-      if (typeof acknowledge === 'function') acknowledge({ success: Boolean(result) });
+      if (typeof acknowledge === 'function') acknowledge({ success: false });
       socket.disconnect(true);
     } catch (error) {
       console.error('Unable to complete socket logout:', error);
       if (typeof acknowledge === 'function') acknowledge({ success: false });
-      socket.disconnect(true);
     }
   });
 

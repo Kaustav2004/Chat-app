@@ -32,6 +32,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const BackendUrl = import.meta.env.VITE_BASE_URL;
     const navigate = useNavigate();
     const messagesEndRef = useRef(null);
+    const logoutHandledRef = useRef(false);
     const localStorageChats = JSON.parse(localStorage.getItem(emailId));
     const myFullName = useRef('');
     const myProfilePic = useRef('');
@@ -356,7 +357,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             fetchUndeliveredMessages();
             fetchMyOfflineMessagesStatus();
         });
-        newSocket.on('disconnect', () => {
+        newSocket.on('disconnect', (reason) => {
+            if (reason === 'io server disconnect' && localStorage.getItem('token')) {
+                finishLogoutHandler();
+                return;
+            }
             console.log('Disconnected from the server');
         });
     
@@ -1492,9 +1497,14 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const groupFileUploadHandler = async(event) => {
         setIsUploading(true);
-        const file = event.target.files[0];
+        const file = event.target.files?.[0];
+        if (!file || !currEmailID) {
+            setIsUploading(false);
+            return;
+        }
         if (file.size > 5 * 1024 * 1024) {
             toast.error('File size exceeds 5MB!');
+            setIsUploading(false);
             return;
         }
         if (file) {
@@ -1510,6 +1520,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 });
         
                 const data = await response.json();
+                if (!response.ok || !data.success || !data.url) {
+                    toast.error(data.message || 'File upload failed');
+                    return;
+                }
 
                 const messageId = Date.now();
                 const timestamp = Date().split("GMT")[0].trim();
@@ -1614,7 +1628,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const handleImageChange = async (event) => {
         setloadDp(true);
-        const file = event.target.files[0];
+        const file = event.target.files?.[0];
         if (file) {
 
             const formData = new FormData();
@@ -1631,6 +1645,9 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 });
         
                 const data = await response.json();
+                if (!response.ok || !data.success || !data.response) {
+                    throw new Error(data.message || 'Image upload failed');
+                }
 
                 setuserData((prevData) => ({
                     ...prevData,
@@ -1640,11 +1657,13 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 enqueueSnackbar('Profile picture updated!', { variant: 'success' });
 
             } catch (error) {
-                console.log(error);
-            }  
-
+                enqueueSnackbar(error.message || 'Image upload failed', { variant: 'error' });
+            }
+        } else {
             setloadDp(false);
+            return;
         }
+            setloadDp(false);
     };
 
     const backUpHandler = async () => {
@@ -1671,12 +1690,31 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         }
     }
 
-    const logOutHandlerFunction = () => {
-        if (!socket?.connected) {
-            logOutHandler();
-            return;
+    const finishLogoutHandler = () => {
+        if (logoutHandledRef.current) return;
+        logoutHandledRef.current = true;
+        logOutHandler();
+    };
+
+    const logOutHandlerFunction = async () => {
+        try {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/logout`, {
+                method: 'POST'
+            });
+            const result = await response.json();
+            if (response.ok && result.success) {
+                finishLogoutHandler();
+                return;
+            }
+            if (response.status === 401) {
+                finishLogoutHandler();
+                return;
+            }
+            toast.error(result.message || 'Unable to log out. Please try again.');
+        } catch (error) {
+            console.error('Logout request failed:', error);
+            toast.error('Unable to log out. Please try again.');
         }
-        socket.emit('logout', logOutHandler);
     }
     useEffect(() => {
         if (socket) {

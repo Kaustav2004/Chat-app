@@ -38,6 +38,8 @@ const AuthPage = ({ setemailId }) => {
     cnfpassword: ""
   });
   const [otp, setOtp] = useState(["", "", "", ""]);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [isResendingOtp, setIsResendingOtp] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const [isAnimating, setIsAnimating] = useState(false);
@@ -46,6 +48,15 @@ const AuthPage = ({ setemailId }) => {
   const [showMobileStatic, setShowMobileStatic] = useState(false);
   const otpRefs = [useRef(), useRef(), useRef(), useRef()];
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return undefined;
+    const timer = window.setTimeout(
+      () => setResendCooldown((remaining) => Math.max(remaining - 1, 0)),
+      1000
+    );
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
 
   // Check for mobile viewport
   useEffect(() => {
@@ -227,6 +238,7 @@ const AuthPage = ({ setemailId }) => {
         toast.success('Verification code sent!');
         sessionStorage.setItem('signupData', JSON.stringify(signupData));
         setIsOtpScreen(true);
+        setResendCooldown(data.retryAfterSeconds || 60);
       } else {
         toast.error(data.message || 'Failed to send OTP');
       }
@@ -245,6 +257,53 @@ const AuthPage = ({ setemailId }) => {
       password: "",
       cnfpassword: ""
     });
+  };
+
+  const resendOtpHandler = async () => {
+    if (resendCooldown > 0 || isResendingOtp) return;
+
+    const storedSignupData = sessionStorage.getItem('signupData');
+    let email;
+    try {
+      email = JSON.parse(storedSignupData)?.email;
+    } catch {
+      email = null;
+    }
+    if (typeof email !== 'string' || !email) {
+      toast.error('Session expired. Please sign up again.');
+      setIsOtpScreen(false);
+      return;
+    }
+
+    setIsResendingOtp(true);
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/v1/otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json();
+
+      if (response.ok && data.success) {
+        toast.success('A new verification code was sent.');
+        setOtp(["", "", "", ""]);
+        setResendCooldown(data.retryAfterSeconds || 60);
+        return;
+      }
+
+      if (response.status === 429) {
+        const retryAfter = Number(data.retryAfterSeconds || response.headers.get('Retry-After'));
+        if (Number.isFinite(retryAfter) && retryAfter > 0) {
+          setResendCooldown(Math.ceil(retryAfter));
+        }
+      }
+      toast.error(data.message || 'Unable to resend verification code');
+    } catch (requestError) {
+      toast.error('Network error. Please try again.');
+      console.error('OTP resend failed:', requestError);
+    } finally {
+      setIsResendingOtp(false);
+    }
   };
 
   const otpSubmitHandler = async (e) => {
@@ -1465,22 +1524,27 @@ const AuthPage = ({ setemailId }) => {
               color: '#94A3B8',
             }}>
               Didn't receive code?{' '}
-              <button
-                type="button"
-                onClick={signupSubmitHandler}
-                style={{
-                  background: 'none',
-                  border: 'none',
-                  color: '#818CF8',
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  padding: isMobile ? '8px 0' : 0,
-                  transition: 'color 0.2s',
-                }}
-              >
-                Resend
-              </button>
+              {resendCooldown > 0 ? (
+                <span>Resend in {resendCooldown}s</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={resendOtpHandler}
+                  disabled={isResendingOtp}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#818CF8',
+                    fontSize: '13px',
+                    cursor: isResendingOtp ? 'wait' : 'pointer',
+                    fontWeight: 600,
+                    padding: isMobile ? '8px 0' : 0,
+                    transition: 'color 0.2s',
+                  }}
+                >
+                  {isResendingOtp ? 'Sending...' : 'Resend'}
+                </button>
+              )}
             </Typography>
           </form>
         </div>

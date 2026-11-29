@@ -11,13 +11,13 @@ cloudinaryV2.config({
 });
 
 // Define the uploadCloudinary function
-export const uploadCloudinary = async (filePath) => {
+export const uploadCloudinary = async (filePath, overrides = {}) => {
     // Set options for Cloudinary upload
     const options = {
         folder: process.env.CLOUDINARY_FOLDER_NAME,
-        resource_type: "raw",
-        allowed_formats:['jpg', 'jpeg', 'png', 'pdf', 'mp3', 'mp4' , 'wav', 'webm', 'ogg'],
+        resource_type: "auto",
         quality: 'auto:low',
+        ...overrides
     };
 
     // Upload the file to Cloudinary
