@@ -38,7 +38,8 @@ const getChatSummaries = (emailId) => {
             {
                 ...chat,
                 messages: [],
-                messageIds: new Set()
+                messageIds: new Set(),
+                lastMessage: chat?.lastMessage?.time ? { time: chat.lastMessage.time } : {}
             }
         ]));
     } catch (error) {
@@ -46,6 +47,18 @@ const getChatSummaries = (emailId) => {
         return {};
     }
 };
+
+const toChatSummaries = (chats) => Object.fromEntries(
+    Object.entries(chats || {}).map(([conversationId, chat]) => {
+        const summary = { ...chat };
+        delete summary.messages;
+        delete summary.messageIds;
+        summary.lastMessage = summary.lastMessage?.time
+            ? { time: summary.lastMessage.time }
+            : {};
+        return [conversationId, summary];
+    })
+);
 
 const messageTimestamp = (message) => {
     const timestamp = Date.parse(message.createdAt || message.time || '');
@@ -850,8 +863,9 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     }, [currEmailID, chats[currEmailID]?.messages]);
 
     useEffect(() => {
-      localStorage.setItem(`${emailId}`, JSON.stringify(chats));
-    }, [chats])
+        const chatSummaries = toChatSummaries(chats);
+        localStorage.setItem(`${emailId}`, JSON.stringify(chatSummaries));
+    }, [chats, emailId])
 
     useEffect(() => {
         // If emailFromUrl exists, add it to the members list when the component mounts
@@ -863,66 +877,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         }
     }, [emailId]);
     
-    // useEffect(() => {
-    //     console.log("3"); 
-    //     if (currEmailID && chats[currEmailID]) {
-    //         if(chats[currEmailID]?.type === 'Group' && chats[currEmailID]?.unreadMessages>0){
-    //             setChats( prevChats => {
-    //                 const updatedMessages = [...prevChats[currEmailID].messages];
-    //                 return {
-    //                     ...prevChats,
-    //                     [currEmailID]: {
-    //                         ...prevChats[currEmailID],
-    //                         unreadMessages:0,
-    //                         messages: updatedMessages
-    //                     }
-    //                 };
-    //             })
-    //         }
-    //         else{
-    //             const allMessages = chats[currEmailID].messages || [];
-
-    //         // Filter only received messages that are unread (to avoid marking sent messages as seen)
-    //         const unreadMessages = allMessages.filter(
-    //             message => message.isSeen === false && message.side !== 'me' // Ensure only received messages
-    //         );
-    //         let numOfUnreadMessage=chats[currEmailID].unreadMessages-unreadMessages.length;
-    //         if(numOfUnreadMessage<0) numOfUnreadMessage=0;
-    //         if (unreadMessages.length > 0) {
-    //             unreadMessages.forEach(message => {
-    //                 const messageId = message.messageId;
-    
-    //                 // Emit seen update only for the unread received messages
-    //                 socket.emit('seenUpdate', { messageId, receiver: currEmailID, sender: emailId });
-    
-    //                 // Update isSeen locally after emitting to prevent re-emitting
-    //                 setChats(prevChats => {
-    //                     const updatedMessages = [...prevChats[currEmailID].messages];
-    //                     const messageIndex = updatedMessages.findIndex(msg => msg.messageId === messageId);
-    
-    //                     if (messageIndex !== -1) {
-    //                         updatedMessages[messageIndex] = {
-    //                             ...updatedMessages[messageIndex],
-    //                             isSeen: true
-    //                         };
-    //                     }
-    
-    //                     return {
-    //                         ...prevChats,
-    //                         [currEmailID]: {
-    //                             ...prevChats[currEmailID],
-    //                             unreadMessages:numOfUnreadMessage,
-    //                             messages: updatedMessages
-    //                         }
-    //                     };
-    //                 });
-    //             });
-    //          }
-    //         }
-            
-    //     }
-    // }, [currEmailID, chats, emailId, socket]);
-
     useEffect(() => {
         if (currEmailID && chats[currEmailID]) {
             // Check if it's a Group and if there are unread messages
@@ -1759,10 +1713,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const backUpHandler = async () => {
         setBackup(true);
         try {
-            const response = await authenticatedFetch(`${BackendUrl}/api/v1/backUpChat`, {
+            const chatSummaries = toChatSummaries(chats);
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/saveChatSummaries`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ emailId: emailId, chats:chats})
+                body: JSON.stringify({ chatSummaries })
             });
     
             const data = await response.json();

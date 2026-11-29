@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { fileTypeFromFile } from 'file-type';
 import { disconnectUserSockets, emitToRoom, removeUserFromRoom } from '../Realtime.js';
 import { isValidPassword } from '../Util/validation.js';
-import { persistDirectMessage, persistGroupMessage } from '../Services/messageStore.js';
+import { persistGroupMessage } from '../Services/messageStore.js';
 import Message from '../Models/Message.js';
 import { logError } from '../Util/logger.js';
 
@@ -77,11 +77,6 @@ export const checkUser = async (req, res) => {
                     emailId: userData.emailId,
                     currStatus: userData.currStatus
                 };
-            if (emailId === req.auth.emailId && responseData.chats) {
-                for (const chat of Object.values(responseData.chats)) {
-                    if (chat && typeof chat === 'object') chat.messages = [];
-                }
-            }
             return res.status(200).json({
                 success:true,
                 response:responseData,
@@ -704,45 +699,6 @@ export const deleteGroup = async (req,res) => {
     }
 }
 
-export const undeliveredMessageStore = async (req,res) => {
-    const {receiverIds, message, messageId, time, type, isSeen, messageStoreId} = req.body;
-
-    if (!Array.isArray(receiverIds) || receiverIds.length !== 1 || message == null ||
-        !messageId || !time || !type || !messageStoreId || receiverIds[0] !== messageStoreId) {
-        return res.status(400).json({
-          success: false,
-          message: "Missing required fields",
-        });
-    }
-
-    try {
-        const result = await persistDirectMessage({
-            sender: req.auth,
-            recipientEmail: receiverIds[0],
-            payload: { messageId, message, time, type }
-        });
-        return res.status(200).json({
-            success:true,
-            message:"Stored in message history",
-            response:result.message,
-            deliveryId:result.deliveryId
-        })
-
-    } catch (error) {
-        logError('message.delivery_queue_store_failed', error, { requestId: req.requestId });
-        if (error instanceof TypeError || error.name === 'IdempotencyConflictError') {
-            return res.status(400).json({ success: false, message: error.message });
-        }
-        if (error.statusCode) {
-            return res.status(error.statusCode).json({ success: false, message: error.message });
-        }
-        return res.status(500).json({
-            success:false,
-            message:"Problem storing message"
-        })
-    }
-}
-
 export const getUndeliveredMessages = async (req,res) => {
     const receiverId = req.auth.emailId;
 
@@ -838,96 +794,59 @@ export const getMyOfflineMessages = async (req,res) => {
    
 }
 
-export const groupMessageStore = async (req,res) => {
-    const {message, groupId} = req.body;
+const chatSummaryFields = [
+    'type',
+    'fullName',
+    'profilePhoto',
+    'unreadMessages',
+    'status',
+    'in',
+    'groupId'
+];
+
+export const saveChatSummaries = async (req, res) => {
+    const { chatSummaries } = req.body || {};
+    if (!chatSummaries || typeof chatSummaries !== 'object' ||
+        Array.isArray(chatSummaries) || Object.keys(chatSummaries).length > 500) {
+        return res.status(400).json({ success: false, message: 'Invalid chat summaries' });
+    }
+
+    const sanitizedSummaries = {};
+    for (const [conversationId, summary] of Object.entries(chatSummaries)) {
+        if (!conversationId || conversationId.length > 320 || !summary ||
+            typeof summary !== 'object' || Array.isArray(summary)) {
+            return res.status(400).json({ success: false, message: 'Invalid chat summary' });
+        }
+        const sanitized = {};
+        for (const field of chatSummaryFields) {
+            const value = summary[field];
+            if (typeof value === 'string' || typeof value === 'boolean' ||
+                (field === 'unreadMessages' && Number.isInteger(value) && value >= 0)) {
+                sanitized[field] = value;
+            }
+        }
+        if (typeof summary.lastMessage?.time === 'string') {
+            sanitized.lastMessage = { time: summary.lastMessage.time };
+        }
+        sanitizedSummaries[conversationId] = sanitized;
+    }
+
     try {
-        if (!message || (Array.isArray(message) && message.length === 0)) {
-            return res.status(400).json({ success: false, message: 'Message content is required' });
-        }
-        const messages = Array.isArray(message) ? message : [message];
-        const results = [];
-        for (const item of messages) {
-            results.push(await persistGroupMessage({
-                sender: req.auth,
-                groupId,
-                payload: item
-            }));
-        }
-        return res.status(200).json({
-            success:true,
-            message:"Message added successfully",
-            createdCount:results.filter((result) => result.created).length
+        const updatedUser = await User.findByIdAndUpdate(req.auth.userId, {
+            $set: { chats: sanitizedSummaries }
         });
-
-    } catch (error) {
-        logError('message.group_store_failed', error, { requestId: req.requestId });
-        if (error instanceof TypeError || error.name === 'IdempotencyConflictError') {
-            return res.status(400).json({ success: false, message: error.message });
+        if (!updatedUser) {
+            return res.status(404).json({ success: false, message: 'User not found' });
         }
-        if (error.statusCode) {
-            return res.status(error.statusCode).json({ success: false, message: error.message });
-        }
-        return res.status(500).json({
-            success:false,
-            message:'Unable to store group message'
-        })
-    }
-}
-
-export const fetchGroupMessages = async (req,res) => {
-    const {groupId} = req.body;
-    try {
-        const groupInfo = await Group.findById(groupId);
-
-        if(!groupInfo){
-            return res.status(404).json({
-                success:false,
-                message: "This group is not available"
-            })
-        }
-        if (!groupInfo.members.includes(req.auth.emailId)) {
-            return res.status(403).json({ success: false, message: 'You are not a member of this group' });
-        }
-
         return res.status(200).json({
-            success:true,
-            messages:groupInfo.messages
-        })
-
+            success: true,
+            message: 'Chat summaries saved'
+        });
     } catch (error) {
-        logError('group.legacy_message_fetch_failed', error, { requestId: req.requestId });
-        return res.status(500).json({
-            success:false,
-            messages:error.message
-        })
-    }
-}
-
-export const backUpChat = async (req,res)=>{
-    try{
-        const {chats} = req.body;
-        const updatedUser = await User.findByIdAndUpdate(req.auth.userId,{
-            chats:chats
-        })
-
-        if(updatedUser){
-            return res.status(200).json({
-                success:true,
-                message:"Chats backed up successfully"
-            })
-        }
-
-        return res.status(404).json({
-            success:true,
-            message:"Try again..."
-        })
-
-    }
-    catch(err){
-        logError('chat.backup_failed', err, { requestId: req.requestId });
+        logError('chat.summary_save_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
-            message: err.message
+            message: 'Unable to save chat summaries'
         });
     }
-}
+};

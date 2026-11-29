@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import Group from '../Models/Group.js';
 import Message from '../Models/Message.js';
-import MessageMigration from '../Models/MessageMigration.js';
 import UndeliverdMessage from '../Models/UndeliveredMessage.js';
 import User from '../Models/User.js';
 import {
@@ -14,12 +13,8 @@ import {
 
 const originalMethods = {
     groupFindOne: Group.findOne,
-    groupFindById: Group.findById,
-    messageBulkWrite: Message.bulkWrite,
     messageFindOne: Message.findOne,
     messageUpdateOne: Message.updateOne,
-    migrationExists: MessageMigration.exists,
-    migrationUpdateOne: MessageMigration.updateOne,
     deliveryFindOne: UndeliverdMessage.findOne,
     deliveryUpdateOne: UndeliverdMessage.updateOne,
     userFindById: User.findById,
@@ -44,12 +39,8 @@ const keyFor = ({ conversationId, senderId, messageId }) =>
 
 afterEach(() => {
     Group.findOne = originalMethods.groupFindOne;
-    Group.findById = originalMethods.groupFindById;
-    Message.bulkWrite = originalMethods.messageBulkWrite;
     Message.findOne = originalMethods.messageFindOne;
     Message.updateOne = originalMethods.messageUpdateOne;
-    MessageMigration.exists = originalMethods.migrationExists;
-    MessageMigration.updateOne = originalMethods.migrationUpdateOne;
     UndeliverdMessage.findOne = originalMethods.deliveryFindOne;
     UndeliverdMessage.updateOne = originalMethods.deliveryUpdateOne;
     User.findById = originalMethods.userFindById;
@@ -148,36 +139,6 @@ test('rejects reusing a message ID with different content', async () => {
         IdempotencyConflictError
     );
     assert.equal(canonicalMessages.size, 1);
-});
-
-test('legacy migration tolerates duplicate records from concurrent first imports', async () => {
-    let migrationMarkerWritten = false;
-    MessageMigration.exists = async () => false;
-    Group.findById = () => ({
-        select: () => ({
-            lean: async () => ({
-                messages: [{
-                    senderEmail: sender.emailId,
-                    sender: sender.fullName,
-                    message: 'Legacy message',
-                    time: '2026-01-01T00:00:00.000Z',
-                    type: 'text'
-                }]
-            })
-        })
-    });
-    Message.bulkWrite = async () => {
-        const error = new Error('Duplicate key from another migration request');
-        error.code = 11000;
-        throw error;
-    };
-    MessageMigration.updateOne = async () => {
-        migrationMarkerWritten = true;
-    };
-
-    const { migrateLegacyGroupMessages } = await import('../Services/messageStore.js');
-    await migrateLegacyGroupMessages('507f1f77bcf86cd799439013');
-    assert.equal(migrationMarkerWritten, true);
 });
 
 test('group message retries are stored only once', async () => {

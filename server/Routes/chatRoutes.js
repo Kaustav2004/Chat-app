@@ -1,5 +1,5 @@
 import express from 'express';
-import { acknowledgeUndeliveredMessages, addMember, backUpChat, checkGroupName, checkUser, createGroup, deleteAccount, deleteGroup, fetchGroupInfo, fetchGroupMessages, fetchStatus, getMyOfflineMessages, getUndeliveredMessages, groupMessageStore, imageUpload, makeAdmin, removeAdmin, removeMember, undeliveredMessageStore, updateName, updatePassword, uploadFile, uploadMiddleware } from '../Controllers/Chat.js';
+import { acknowledgeUndeliveredMessages, addMember, checkGroupName, checkUser, createGroup, deleteAccount, deleteGroup, fetchGroupInfo, fetchStatus, getMyOfflineMessages, getUndeliveredMessages, imageUpload, makeAdmin, removeAdmin, removeMember, saveChatSummaries, updateName, updatePassword, uploadFile, uploadMiddleware } from '../Controllers/Chat.js';
 import { getConversationHistory, sendDirectMessage, sendGroupMessage } from '../Controllers/Messages.js';
 import requireAuth from '../Middleware/requireAuth.js';
 
@@ -22,15 +22,12 @@ router.post("/removeMember",removeMember);
 router.post("/makeAdmin",makeAdmin);
 router.post("/removeAdmin",removeAdmin);
 router.post("/deleteGroup",deleteGroup);
-router.post("/storeUndeliveredMessage",undeliveredMessageStore);
 router.post("/getUndeliveredMessage",getUndeliveredMessages);
 router.post("/ackUndeliveredMessages",acknowledgeUndeliveredMessages);
 router.post("/getMyOfflineMessages",getMyOfflineMessages);
-router.post("/groupMessageStore",groupMessageStore);
-router.post("/fetchGroupMessages", fetchGroupMessages);
 router.post('/messages/direct/send', sendDirectMessage);
 router.post('/messages/group/send', sendGroupMessage);
 router.post('/messages/history', getConversationHistory);
-router.post("/backUpChat", backUpChat);
+router.post("/saveChatSummaries", saveChatSummaries);
 
 export default router;

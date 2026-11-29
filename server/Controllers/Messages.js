@@ -5,8 +5,6 @@ import {
     IdempotencyConflictError,
     makeDirectConversationId,
     makeGroupConversationId,
-    migrateLegacyDirectMessages,
-    migrateLegacyGroupMessages,
     persistDirectMessage,
     persistGroupMessage
 } from '../Services/messageStore.js';
@@ -133,10 +131,6 @@ export const getConversationHistory = async (req, res) => {
                 return res.status(400).json({ success: false, message: 'A valid conversation is required' });
             }
             canonicalConversationId = makeDirectConversationId(req.auth.emailId, conversationId);
-            await migrateLegacyDirectMessages({
-                emailId: req.auth.emailId,
-                peerEmail: conversationId
-            });
         } else if (conversationType === 'group') {
             if (!mongoose.isValidObjectId(conversationId)) {
                 return res.status(400).json({ success: false, message: 'A valid group is required' });
@@ -149,7 +143,6 @@ export const getConversationHistory = async (req, res) => {
                 return res.status(403).json({ success: false, message: 'You are not a member of this group' });
             }
             canonicalConversationId = makeGroupConversationId(group._id.toString());
-            await migrateLegacyGroupMessages(group._id.toString());
         } else {
             return res.status(400).json({ success: false, message: 'Invalid conversation type' });
         }

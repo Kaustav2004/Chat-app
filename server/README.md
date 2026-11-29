@@ -61,3 +61,11 @@ sending to a group, and disconnects the socket when its token expires.
 
 Run the server authentication checks with `npm test` from the `server`
 directory.
+
+## Message storage
+
+Direct and group message records are stored in the canonical `Message`
+collection and retrieved through the paginated conversation-history endpoint.
+User documents retain only chat summaries; the summary endpoint filters out
+message arrays and message text before storing them. Group documents do not
+embed messages.
