@@ -1,6 +1,15 @@
 import express from 'express';
 import { acknowledgeUndeliveredMessages, addMember, checkGroupName, checkUser, createGroup, deleteAccount, deleteGroup, fetchGroupInfo, fetchStatus, getMyOfflineMessages, getUndeliveredMessages, imageUpload, makeAdmin, removeAdmin, removeMember, saveChatSummaries, updateName, updatePassword, uploadFile, uploadMiddleware } from '../Controllers/Chat.js';
-import { getConversationHistory, sendDirectMessage, sendGroupMessage } from '../Controllers/Messages.js';
+import {
+    getConversationHistory,
+    getGroupMessageReports,
+    moderateMessage,
+    resolveGroupMessageReport,
+    searchConversationMessages,
+    sendDirectMessage,
+    sendGroupMessage,
+    toggleMessageReaction
+} from '../Controllers/Messages.js';
 import requireAuth from '../Middleware/requireAuth.js';
 
 const router = express.Router();
@@ -28,6 +37,11 @@ router.post("/getMyOfflineMessages",getMyOfflineMessages);
 router.post('/messages/direct/send', sendDirectMessage);
 router.post('/messages/group/send', sendGroupMessage);
 router.post('/messages/history', getConversationHistory);
+router.post('/messages/search', searchConversationMessages);
+router.post('/messages/reactions/toggle', toggleMessageReaction);
+router.post('/messages/moderate', moderateMessage);
+router.post('/messages/reports/group', getGroupMessageReports);
+router.post('/messages/reports/group/review', resolveGroupMessageReport);
 router.post("/saveChatSummaries", saveChatSummaries);
 
 export default router;

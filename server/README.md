@@ -69,3 +69,16 @@ collection and retrieved through the paginated conversation-history endpoint.
 User documents retain only chat summaries; the summary endpoint filters out
 message arrays and message text before storing them. Group documents do not
 embed messages.
+
+The authenticated chat API also supports conversation-scoped text search,
+server-validated reply snapshots, and one reaction per user per message.
+Messages can be soft-deleted by their sender or, in a group, by an admin;
+deletion redacts matching reply previews and clears reactions. Users can
+report messages. Group admins can review group reports, while direct-message
+reports are stored without a platform-wide moderation inbox. Search uses a
+MongoDB text index declared on the `Message` schema, so ensure schema indexes
+are created in the production database.
+
+Browser notifications are opt-in in the chat UI and require browser permission.
+They are shown only while the app tab is hidden; in-app unread counts are
+unchanged.

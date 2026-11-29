@@ -37,6 +37,25 @@ const messageSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    replyTo: {
+        type: new mongoose.Schema({
+            messageId: String,
+            senderId: String,
+            senderName: String,
+            message: String
+        }, { _id: false }),
+    },
+    reactions: [{
+        userId: { type: String, required: true },
+        emoji: { type: String, required: true },
+        createdAt: { type: Date, default: Date.now }
+    }],
+    isDeleted: {
+        type: Boolean,
+        default: false
+    },
+    deletedAt: Date,
+    deletedBy: String,
     isSeen: {
         type: Boolean,
         default: false
@@ -58,6 +77,10 @@ messageSchema.index(
 messageSchema.index(
     { conversationId: 1, createdAt: -1, _id: -1 },
     { name: 'conversation_history_cursor' }
+);
+messageSchema.index(
+    { conversationId: 1, message: 'text' },
+    { name: 'conversation_message_search' }
 );
 
 const Message = mongoose.model('Message', messageSchema);

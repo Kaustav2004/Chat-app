@@ -25,6 +25,7 @@ import '@react-pdf-viewer/core/lib/styles/index.css';
 import PdfPreview from '../Util/PdfViewer';
 import BackupIcon from '@mui/icons-material/Backup';
 import PublishIcon from '@mui/icons-material/Publish';
+import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import authenticatedFetch from '../Util/authenticatedFetch';
 import { createRequestId, logClient } from '../Util/logger';
 
@@ -99,6 +100,15 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [receiverEmailID, setReceiverEmailID] = useState('');
     const [message, setMessage] = useState('');
     const [isSendingMessage, setIsSendingMessage] = useState(false);
+    const [replyTarget, setReplyTarget] = useState(null);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [searchResults, setSearchResults] = useState([]);
+    const [groupReports, setGroupReports] = useState([]);
+    const [reportsOpen, setReportsOpen] = useState(false);
+    const [notificationsEnabled, setNotificationsEnabled] = useState(
+        localStorage.getItem('chat-notifications-enabled') === 'true'
+    );
     const [chats, setChats] = useState(localStorageChats);
     const [historyPagination, setHistoryPagination] = useState({});
     const [historyLoading, setHistoryLoading] = useState({});
@@ -129,6 +139,22 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [loadDp, setloadDp] = useState(false);
     const [backup, setBackup] = useState(false);
     const searchUserInputRef = useRef(null);
+
+    const showBrowserNotification = (title, body, tag) => {
+        if (!notificationsEnabled || !document.hidden ||
+            !('Notification' in window) || Notification.permission !== 'granted') return;
+        const notification = new Notification(title, { body, tag });
+        notification.onclick = () => {
+            window.focus();
+            notification.close();
+        };
+    };
+
+    useEffect(() => {
+        setReplyTarget(null);
+        setSearchResults([]);
+        setReportsOpen(false);
+    }, [currEmailID]);
 
     const StyledBadge = styled(Badge)(({ theme }) => ({
         '& .MuiBadge-badge': {
@@ -230,6 +256,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 profilePhoto: group.groupProfilePic,
                                 unreadMessages: 0,
                                 members: group.members,
+                                admins: group.admins,
                                 messageIds: new Set([]) ,
                                 in: true
                             };
@@ -241,6 +268,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 groupId: group._id,
                                 profilePhoto: group.groupProfilePic,
                                 members: group.members,
+                                admins: group.admins,
                                 messageIds: new Set()
                             };
                         }
@@ -497,7 +525,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 messageId: payload.messageId,
                 message: payload.message,
                 time: payload.time,
-                type: payload.type
+                type: payload.type,
+                replyToMessageId: payload.replyToMessageId
             })
         });
         const result = await response.json();
@@ -505,6 +534,186 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             throw new Error(result.message || 'Group message could not be sent');
         }
         return true;
+    };
+
+    const enableBrowserNotifications = async () => {
+        if (notificationsEnabled) {
+            setNotificationsEnabled(false);
+            localStorage.setItem('chat-notifications-enabled', 'false');
+            toast.success('Browser notifications disabled');
+            return;
+        }
+        if (!('Notification' in window)) {
+            toast.error('This browser does not support notifications');
+            return;
+        }
+        const permission = Notification.permission === 'default'
+            ? await Notification.requestPermission()
+            : Notification.permission;
+        const enabled = permission === 'granted';
+        setNotificationsEnabled(enabled);
+        localStorage.setItem('chat-notifications-enabled', String(enabled));
+        if (!enabled) toast.error('Allow notifications in your browser settings to enable them');
+        else toast.success('Browser notifications enabled');
+    };
+
+    const searchMessages = async (event) => {
+        event?.preventDefault();
+        if (!currEmailID || !searchQuery.trim()) {
+            setSearchResults([]);
+            return;
+        }
+        try {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/search`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    conversationType: chats[currEmailID]?.type === 'Group' ? 'group' : 'direct',
+                    conversationId: currEmailID,
+                    query: searchQuery.trim()
+                })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Message search failed');
+            }
+            setSearchResults(data.messages || []);
+        } catch (error) {
+            logClient('error', 'chat.search.failed', { error });
+            toast.error(error.message || 'Message search failed');
+        }
+    };
+
+    const loadGroupReports = async () => {
+        try {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/reports/group`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ groupId: currEmailID })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Unable to load reports');
+            }
+            setGroupReports(data.reports || []);
+            setReportsOpen(true);
+        } catch (error) {
+            logClient('error', 'chat.reports.load_failed', { error });
+            toast.error(error.message || 'Unable to load reports');
+        }
+    };
+
+    const resolveGroupReport = async (reportId, status) => {
+        try {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/reports/group/review`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ groupId: currEmailID, reportId, status })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Unable to review report');
+            }
+            setGroupReports((previous) => previous.filter((report) => report._id !== reportId));
+        } catch (error) {
+            logClient('error', 'chat.report.review_failed', { error });
+            toast.error(error.message || 'Unable to review report');
+        }
+    };
+
+    const jumpToSearchResult = (result) => {
+        const target = {
+            ...result,
+            side: result.senderId === emailId ? 'me' : undefined,
+            sender: result.senderId === emailId ? undefined : result.senderName
+        };
+        setChats((previous) => ({
+            ...previous,
+            [currEmailID]: {
+                ...previous[currEmailID],
+                messages: mergeMessages(previous[currEmailID]?.messages || [], [target])
+            }
+        }));
+        window.setTimeout(() => {
+            document.getElementById(`message-${encodeURIComponent(result.messageId)}`)
+                ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 0);
+    };
+
+    const toggleReaction = async (targetMessage, emoji) => {
+        try {
+            const conversationType = chats[currEmailID]?.type === 'Group' ? 'group' : 'direct';
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/reactions/toggle`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    conversationType,
+                    conversationId: currEmailID,
+                    messageId: targetMessage.messageId,
+                    emoji
+                })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Unable to update reaction');
+            }
+            setChats((previous) => ({
+                ...previous,
+                [currEmailID]: {
+                    ...previous[currEmailID],
+                    messages: (previous[currEmailID]?.messages || []).map((item) =>
+                        String(item.messageId) === String(targetMessage.messageId)
+                            ? { ...item, reactions: data.reactions }
+                            : item
+                    )
+                }
+            }));
+        } catch (error) {
+            logClient('error', 'chat.reaction.failed', { error });
+            toast.error(error.message || 'Unable to update reaction');
+        }
+    };
+
+    const moderateMessage = async (targetMessage, action, reason = 'other') => {
+        try {
+            const conversationType = chats[currEmailID]?.type === 'Group' ? 'group' : 'direct';
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/moderate`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    conversationType,
+                    conversationId: currEmailID,
+                    messageId: targetMessage.messageId,
+                    action,
+                    reason
+                })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Unable to complete moderation action');
+            }
+            if (action === 'report') {
+                toast.success(data.message);
+                return true;
+            }
+            setChats((previous) => ({
+                ...previous,
+                [currEmailID]: {
+                    ...previous[currEmailID],
+                    messages: (previous[currEmailID]?.messages || []).map((item) =>
+                        String(item.messageId) === String(targetMessage.messageId)
+                            ? { ...item, message: data.message, isDeleted: true, reactions: [] }
+                            : item
+                    )
+                }
+            }));
+            toast.success('Message deleted');
+            return true;
+        } catch (error) {
+            logClient('error', 'chat.moderation.failed', { error, action });
+            toast.error(error.message || 'Unable to complete moderation action');
+            return false;
+        }
     };
 
     const sendHandler = async (e) => {
@@ -525,7 +734,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 receiver: conversationId,
                 message: messageText,
                 time: timestamp,
-                type: 'text'
+                type: 'text',
+                replyToMessageId: replyTarget?.messageId
             });
             setChats((prevChats) => {
                 const updatedChats = { ...prevChats };
@@ -544,7 +754,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         message: messageText,
                         time: timestamp,
                         type: 'text',
-                        isSeen: false
+                        isSeen: false,
+                        replyTo: replyTarget ? {
+                            messageId: replyTarget.messageId,
+                            senderName: replyTarget.senderName,
+                            message: replyTarget.message
+                        } : undefined
                     });
                     updatedChats[conversationId].lastMessage = {
                         side: 'me',
@@ -555,6 +770,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 return updatedChats;
             });
             setMessage('');
+            setReplyTarget(null);
         } catch (error) {
             toast.error(error.message || 'Message could not be sent. Please try again.');
             sentMessageIds.current.delete(messageId);
@@ -582,7 +798,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 groupName: conversationId,
                 message: messageText,
                 time: timestamp,
-                type: 'Normal Message'
+                type: 'Normal Message',
+                replyToMessageId: replyTarget?.messageId
             });
             setChats((prevChats) => {
                 const updatedChats = { ...prevChats };
@@ -600,7 +817,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         side: 'me',
                         message: messageText,
                         time: timestamp,
-                        messageId
+                        messageId,
+                        replyTo: replyTarget ? {
+                            messageId: replyTarget.messageId,
+                            senderName: replyTarget.senderName,
+                            message: replyTarget.message
+                        } : undefined
                     });
                     updatedChats[conversationId].lastMessage = {
                         side: 'me',
@@ -611,6 +833,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 return updatedChats;
             });
             setMessage('');
+            setReplyTarget(null);
         } catch (error) {
             toast.error(error.message || 'Group message could not be sent');
             sentMessageIds.current.delete(messageId);
@@ -756,7 +979,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 time: storedMessage.time,
                 type: storedMessage.type,
                 isSeen: storedMessage.isSeen,
-                createdAt: storedMessage.createdAt
+                createdAt: storedMessage.createdAt,
+                replyTo: storedMessage.replyTo,
+                reactions: storedMessage.reactions || [],
+                isDeleted: storedMessage.isDeleted || false
             }));
 
             setChats((previousChats) => {
@@ -1765,7 +1991,15 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         if (socket) {
             socket.on('receiveMessage', (data) => {
                 const messageId = String(data.messageId);
+                const isDuplicate = receiveMessageIds.current.has(messageId);
                 receiveMessageIds.current.add(messageId);
+                if (!isDuplicate) {
+                    showBrowserNotification(
+                        data.fullName || data.sender,
+                        data.message,
+                        messageId
+                    );
+                }
 
                 setChats((prevChats) => {
                     const updatedChats = { ...prevChats };
@@ -1789,7 +2023,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         time: data.time,
                         type: data.type,
                         isSeen: data.isSeen,
-                        createdAt: data.createdAt
+                        createdAt: data.createdAt,
+                        replyTo: data.replyTo,
+                        reactions: data.reactions || [],
+                        isDeleted: data.isDeleted || false
                     });
                     updatedChats[data.sender].lastMessage = {
                         message: data.message,
@@ -1847,7 +2084,15 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
             socket.on('receiveGroupMessage',(data) => {
                 const messageId = String(data.messageId);
+                const isDuplicate = receiveMessageIds.current.has(messageId);
                 receiveMessageIds.current.add(messageId);
+                if (!isDuplicate) {
+                    showBrowserNotification(
+                        data.fullName || 'Group message',
+                        data.message,
+                        messageId
+                    );
+                }
                 setChats((prevChats) => {
                     const updatedChats = { ...prevChats };
                     if (!updatedChats[data.groupName]) return updatedChats;
@@ -1867,13 +2112,66 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         message: data.message,
                         time: data.time,
                         type: data.type,
-                        createdAt: data.createdAt
+                        createdAt: data.createdAt,
+                        replyTo: data.replyTo,
+                        reactions: data.reactions || [],
+                        isDeleted: data.isDeleted || false
                     });
                     groupChat.lastMessage = { message: data.message, time: data.time };
                     return updatedChats;
                 });
                 
             })
+
+            socket.on('messageReactionsUpdated', (data) => {
+                setChats((previous) => ({
+                    ...previous,
+                    [data.conversationId]: {
+                        ...previous[data.conversationId],
+                        messages: (previous[data.conversationId]?.messages || []).map((item) =>
+                            String(item.messageId) === String(data.messageId)
+                                ? { ...item, reactions: data.reactions || [] }
+                                : item
+                        )
+                    }
+                }));
+            });
+
+            socket.on('messageModerated', (data) => {
+                setChats((previous) => ({
+                    ...previous,
+                    [data.conversationId]: {
+                        ...previous[data.conversationId],
+                        messages: (previous[data.conversationId]?.messages || []).map((item) =>
+                            String(item.messageId) === String(data.messageId)
+                                ? {
+                                    ...item,
+                                    message: data.message,
+                                    isDeleted: data.isDeleted,
+                                    reactions: data.reactions || []
+                                }
+                                : item
+                        )
+                    }
+                }));
+            });
+
+            socket.on('messageReplyRedacted', (data) => {
+                setChats((previous) => ({
+                    ...previous,
+                    [data.conversationId]: {
+                        ...previous[data.conversationId],
+                        messages: (previous[data.conversationId]?.messages || []).map((item) =>
+                            String(item.replyTo?.messageId) === String(data.repliedToMessageId)
+                                ? {
+                                    ...item,
+                                    replyTo: { ...item.replyTo, message: 'This message was deleted' }
+                                }
+                                : item
+                        )
+                    }
+                }));
+            });
 
             socket.on('currStatus',(data) => {
                 setChats((prevChats) => {
@@ -1913,6 +2211,9 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 socket.off('receiveMessage');
                 socket.off('addGroup');
                 socket.off('receiveGroupMessage');
+                socket.off('messageReactionsUpdated');
+                socket.off('messageModerated');
+                socket.off('messageReplyRedacted');
                 socket.off('currStatus');
                 socket.off('disableGroup');
             };
@@ -2375,6 +2676,33 @@ return (
                                 }
                                 
                                 <Typography variant="font-PTSans"  className="pl-5 text-xl antialiased font-bold">{chats[currEmailID]?.fullName}</Typography>
+                                <div className="ml-auto flex items-center gap-1">
+                                    <Tooltip title="Search this conversation">
+                                        <IconButton
+                                            aria-label="Search messages"
+                                            onClick={() => {
+                                                setSearchOpen((open) => !open);
+                                                setSearchResults([]);
+                                            }}
+                                        >
+                                            <SearchOutlinedIcon />
+                                        </IconButton>
+                                    </Tooltip>
+                                    <Tooltip title={notificationsEnabled ? 'Disable browser notifications' : 'Enable browser notifications'}>
+                                        <IconButton
+                                            aria-label="Enable browser notifications"
+                                            onClick={enableBrowserNotifications}
+                                        >
+                                            <NotificationsActiveOutlinedIcon color={notificationsEnabled ? 'primary' : 'inherit'} />
+                                        </IconButton>
+                                    </Tooltip>
+                                    {chats[currEmailID]?.type === 'Group' &&
+                                        chats[currEmailID]?.admins?.includes(emailId) && (
+                                            <Button size="small" onClick={loadGroupReports}>
+                                                Reports
+                                            </Button>
+                                        )}
+                                </div>
                                 
                                 {isSmallScreen && (
                                     <IconButton onClick={toggleChatList} className="ml-auto">
@@ -2382,6 +2710,86 @@ return (
                                     </IconButton>
                                 )}
                             </div>
+
+                            {searchOpen && (
+                                <Box className="absolute top-16 left-2 right-2 z-20 rounded-lg bg-white p-3 shadow-lg">
+                                    <form onSubmit={searchMessages} className="flex gap-2">
+                                        <TextField
+                                            size="small"
+                                            fullWidth
+                                            label="Search messages"
+                                            value={searchQuery}
+                                            onChange={(event) => setSearchQuery(event.target.value)}
+                                            inputProps={{ maxLength: 100 }}
+                                        />
+                                        <Button type="submit" variant="contained">Search</Button>
+                                        <Button type="button" onClick={() => {
+                                            setSearchOpen(false);
+                                            setSearchResults([]);
+                                        }}>Close</Button>
+                                    </form>
+                                    <div className="max-h-60 overflow-y-auto">
+                                        {searchResults.map((result) => (
+                                            <button
+                                                type="button"
+                                                key={result.messageId}
+                                                onClick={() => jumpToSearchResult(result)}
+                                                className="block w-full border-b p-2 text-left hover:bg-gray-100"
+                                            >
+                                                <span className="block text-xs text-gray-500">
+                                                    {result.senderName} · {result.time}
+                                                </span>
+                                                <span>{result.message}</span>
+                                            </button>
+                                        ))}
+                                        {searchQuery && searchResults.length === 0 && (
+                                            <Typography className="p-2 text-sm text-gray-500">
+                                                No matching messages
+                                            </Typography>
+                                        )}
+                                    </div>
+                                </Box>
+                            )}
+
+                            {reportsOpen && (
+                                <Box className="absolute top-16 left-2 right-2 z-20 max-h-80 overflow-y-auto rounded-lg bg-white p-3 shadow-lg">
+                                    <div className="mb-2 flex items-center justify-between">
+                                        <Typography variant="subtitle1">Open message reports</Typography>
+                                        <Button onClick={() => setReportsOpen(false)}>Close</Button>
+                                    </div>
+                                    {groupReports.length === 0 ? (
+                                        <Typography className="p-2 text-sm text-gray-500">No open reports.</Typography>
+                                    ) : groupReports.map((report) => (
+                                        <div key={report._id} className="border-b p-2">
+                                            <Typography variant="caption" className="block text-gray-500">
+                                                {report.reason} · reported by {report.reportedBy}
+                                            </Typography>
+                                            <Typography className="break-words">
+                                                {report.message?.message || 'Message no longer available'}
+                                            </Typography>
+                                            <div className="flex gap-2">
+                                                <Button size="small" onClick={() => resolveGroupReport(report._id, 'dismissed')}>
+                                                    Dismiss
+                                                </Button>
+                                                <Button
+                                                    size="small"
+                                                    color="error"
+                                                    onClick={async () => {
+                                                        if (!report.message || report.message.isDeleted) {
+                                                            await resolveGroupReport(report._id, 'actioned');
+                                                            return;
+                                                        }
+                                                        const deleted = await moderateMessage(report.message, 'delete');
+                                                        if (deleted) await resolveGroupReport(report._id, 'actioned');
+                                                    }}
+                                                >
+                                                    Delete message
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </Box>
+                            )}
 
                             {/* messages display */}
                             <div
@@ -2402,7 +2810,12 @@ return (
                                         const isUserMessage = msg.side === 'me';
 
                                         return (
-                                            <Box key={`${msg.messageId}`} className={`flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}>
+                                            <Box
+                                                id={`message-${encodeURIComponent(String(msg.messageId))}`}
+                                                data-message-id={msg.messageId}
+                                                key={`${msg.messageId}`}
+                                                className={`flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}
+                                            >
                                                 <Box
                                                     className={`connekt-message-bubble max-w-[70%] p-2 rounded-lg ${isUserMessage ? 'connekt-message-own bg-indigo-500 text-white' : 'connekt-message-incoming bg-indigo-50 text-black'}`}
                                                 >   
@@ -2411,13 +2824,24 @@ return (
 
                                                         <Typography variant="body1 font-AfacadFlux" className="break-words block">{msg.sender} ({msg.senderEmail})</Typography>
                                                     }
+
+                                                    {msg.replyTo && (
+                                                        <Box className="mb-1 border-l-2 border-indigo-400 bg-black/5 px-2 py-1 text-xs">
+                                                            <strong>{msg.replyTo.senderName || 'Reply'}</strong>
+                                                            <div className="max-w-64 truncate">{msg.replyTo.message}</div>
+                                                        </Box>
+                                                    )}
                                                     
-                                                    {   (!msg.type||msg?.type!=='file') &&
+                                                    {msg.isDeleted ? (
+                                                        <Typography variant="body1 font-AfacadFlux" className="break-words italic opacity-75">
+                                                            {msg.message || 'This message was deleted'}
+                                                        </Typography>
+                                                    ) : (!msg.type || msg.type !== 'file') && (
                                                         <Typography variant="body1 font-AfacadFlux" className="break-words">{msg.message}</Typography>
-                                                    }
+                                                    )}
 
                                                     {
-                                                    msg.type === 'file' && typeof msg.message === 'string' && (
+                                                    !msg.isDeleted && msg.type === 'file' && typeof msg.message === 'string' && (
                                                         (() => {
                                                         const fileType = msg.message.split('.').pop().toLowerCase();
 
@@ -2481,7 +2905,79 @@ return (
                                                             </div>
                                                         )}
 
-                                                    <Box className='flex gap-1'>
+                                                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                                                            {Object.entries((msg.reactions || []).reduce((counts, reaction) => {
+                                                                counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1;
+                                                                return counts;
+                                                            }, {})).map(([emoji, count]) => (
+                                                                <button
+                                                                    type="button"
+                                                                    key={emoji}
+                                                                    onClick={() => toggleReaction(msg, emoji)}
+                                                                    className="rounded-full bg-white/70 px-2 py-0.5 text-xs"
+                                                                    aria-label={`${emoji} reaction, ${count}`}
+                                                                >
+                                                                    {emoji} {count}
+                                                                </button>
+                                                            ))}
+                                                            {!msg.isDeleted && msg.type !== 'AlertMessage' && (
+                                                                <>
+                                                                    {['👍', '❤️', '😂', '😮', '😢', '🙏'].map((emoji) => (
+                                                                        <button
+                                                                            type="button"
+                                                                            key={emoji}
+                                                                            onClick={() => toggleReaction(msg, emoji)}
+                                                                            className="rounded-full px-1 text-sm hover:bg-white/60"
+                                                                            aria-label={`React with ${emoji}`}
+                                                                        >
+                                                                            {emoji}
+                                                                        </button>
+                                                                    ))}
+                                                                    <Button
+                                                                        size="small"
+                                                                        onClick={() => setReplyTarget({
+                                                                            messageId: msg.messageId,
+                                                                            senderName: isUserMessage ? 'You' : (msg.sender || msg.senderEmail),
+                                                                            message: msg.message
+                                                                        })}
+                                                                    >
+                                                                        Reply
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                            {!isUserMessage && !msg.isDeleted && (
+                                                                <Button
+                                                                    size="small"
+                                                                    color="warning"
+                                                                    onClick={() => {
+                                                                        const reason = window.prompt(
+                                                                            'Report reason: spam, harassment, inappropriate, or other',
+                                                                            'other'
+                                                                        );
+                                                                        if (reason) moderateMessage(msg, 'report', reason.trim().toLowerCase());
+                                                                    }}
+                                                                >
+                                                                    Report
+                                                                </Button>
+                                                            )}
+                                                            {!msg.isDeleted && (isUserMessage ||
+                                                                (chats[currEmailID]?.type === 'Group' &&
+                                                                    chats[currEmailID]?.admins?.includes(emailId))) && (
+                                                                <Button
+                                                                    size="small"
+                                                                    color="error"
+                                                                    onClick={() => {
+                                                                        if (window.confirm('Delete this message for everyone?')) {
+                                                                            moderateMessage(msg, 'delete');
+                                                                        }
+                                                                    }}
+                                                                >
+                                                                    Delete
+                                                                </Button>
+                                                            )}
+                                                        </div>
+
+                                                        <Box className='flex gap-1'>
                                                         <Typography variant="caption font-AfacadFlux" className="text-gray-400 block text-right">
                                                             {msg.time}
                                                         </Typography>
@@ -2508,6 +3004,17 @@ return (
                             </div>
 
                             <form onSubmit={chats[currEmailID]?.type==='Group'? sendGroupMessage : sendHandler} className="connekt-chat-composer flex p-2 relative rounded-md">
+
+                                {replyTarget && (
+                                    <div className="absolute bottom-full left-0 right-0 mb-1 flex items-center justify-between rounded bg-white p-2 text-sm shadow">
+                                        <span className="truncate">
+                                            Replying to {replyTarget.senderName}: {replyTarget.message}
+                                        </span>
+                                        <button type="button" aria-label="Cancel reply" onClick={() => setReplyTarget(null)}>
+                                            <CloseIcon fontSize="small" />
+                                        </button>
+                                    </div>
+                                )}
 
                                 {/* Emoji Picker Trigger Icon */}
                                 <button 

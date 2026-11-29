@@ -45,6 +45,24 @@ const normalizeMessage = ({ messageId, message, time, type }) => {
     };
 };
 
+const normalizeReply = async (conversationId, replyMessageId) => {
+    if (replyMessageId === undefined || replyMessageId === null) return undefined;
+    if (typeof replyMessageId !== 'string' || !replyMessageId || replyMessageId.length > 128) {
+        throw new TypeError('Invalid reply target');
+    }
+    const target = await Message.findOne({
+        conversationId,
+        messageId: replyMessageId
+    }).select('messageId senderId senderName message isDeleted').lean();
+    if (!target) throw new TypeError('The message being replied to was not found');
+    return {
+        messageId: target.messageId,
+        senderId: target.senderId,
+        senderName: target.senderName,
+        message: target.isDeleted ? 'Message deleted' : target.message
+    };
+};
+
 const resolveSender = async (identity) => {
     const userId = identity?.userId || identity?.id;
     if (!userId || !identity?.emailId) {
@@ -80,7 +98,8 @@ const persistCanonicalMessage = async (record) => {
         stored.message === record.message &&
         stored.time === record.time &&
         stored.type === record.type &&
-        stored.recipientId === record.recipientId;
+        stored.recipientId === record.recipientId &&
+        JSON.stringify(stored.replyTo || null) === JSON.stringify(record.replyTo || null);
 
     if (!samePayload) {
         throw new IdempotencyConflictError();
@@ -107,8 +126,10 @@ export const persistDirectMessage = async ({ sender, recipientEmail, payload }) 
     }
 
     const conversationId = makeDirectConversationId(sender.emailId, recipient.emailId);
+    const replyTo = await normalizeReply(conversationId, payload.replyToMessageId);
     const record = {
         ...content,
+        ...(replyTo ? { replyTo } : {}),
         conversationType: 'direct',
         conversationId,
         senderId: sender.emailId,
@@ -174,10 +195,13 @@ export const persistGroupMessage = async ({ sender, groupId, payload }) => {
         throw error;
     }
 
+    const conversationId = makeGroupConversationId(group._id.toString());
+    const replyTo = await normalizeReply(conversationId, payload.replyToMessageId);
     const persisted = await persistCanonicalMessage({
         ...content,
+        ...(replyTo ? { replyTo } : {}),
         conversationType: 'group',
-        conversationId: makeGroupConversationId(group._id.toString()),
+        conversationId,
         senderId: sender.emailId,
         senderName: sender.fullName
     });

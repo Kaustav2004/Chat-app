@@ -69,7 +69,21 @@ const mockSenderAndRecipient = () => {
         return { upsertedCount: 1 };
     };
     Message.findOne = (filter) => ({
-        lean: async () => canonicalMessages.get(keyFor(filter))
+        select() {
+            return this;
+        },
+        lean: async () => {
+            if (filter.messageId === 'reply-target') {
+                return {
+                    messageId: 'reply-target',
+                    senderId: recipient.emailId,
+                    senderName: 'Recipient',
+                    message: 'Original message',
+                    isDeleted: false
+                };
+            }
+            return canonicalMessages.get(keyFor(filter));
+        }
     });
     UndeliverdMessage.updateOne = async (filter, update) => {
         const key = `${filter.senderId}:${filter.messageStoreId}:${filter.clientMessageId}`;
@@ -139,6 +153,28 @@ test('rejects reusing a message ID with different content', async () => {
         IdempotencyConflictError
     );
     assert.equal(canonicalMessages.size, 1);
+});
+
+test('stores a server-verified reply snapshot with the new message', async () => {
+    mockSenderAndRecipient();
+    const result = await persistDirectMessage({
+        sender,
+        recipientEmail: recipient.emailId,
+        payload: {
+            messageId: 'reply-response',
+            message: 'My reply',
+            time: 'Jan 1, 2026',
+            type: 'text',
+            replyToMessageId: 'reply-target'
+        }
+    });
+
+    assert.deepEqual(result.message.replyTo, {
+        messageId: 'reply-target',
+        senderId: recipient.emailId,
+        senderName: 'Recipient',
+        message: 'Original message'
+    });
 });
 
 test('group message retries are stored only once', async () => {

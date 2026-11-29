@@ -122,12 +122,12 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('sendGroupMessage', async ({ messageId, groupName, message, time, type } = {}, acknowledge) => {
+  socket.on('sendGroupMessage', async ({ messageId, groupName, message, time, type, replyToMessageId } = {}, acknowledge) => {
     try {
       const result = await persistGroupMessage({
         sender: user,
         groupId: groupName,
-        payload: { messageId, message, time, type }
+        payload: { messageId, message, time, type, replyToMessageId }
       });
       io.to(result.groupId).emit('receiveGroupMessage', {
         messageId: result.message.messageId,
@@ -138,7 +138,10 @@ io.on('connection', (socket) => {
         time: result.message.time,
         createdAt: result.message.createdAt,
         fullName: user.fullName,
-        type: result.message.type
+        type: result.message.type,
+        replyTo: result.message.replyTo,
+        reactions: result.message.reactions || [],
+        isDeleted: result.message.isDeleted || false
       });
       if (typeof acknowledge === 'function') acknowledge({ success: true });
     } catch (error) {
@@ -164,7 +167,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('sendMessage', async ({ messageId, receiver, message, time, type } = {}, acknowledge) => {
+  socket.on('sendMessage', async ({ messageId, receiver, message, time, type, replyToMessageId } = {}, acknowledge) => {
     if (!messageId || typeof receiver !== 'string' || typeof message !== 'string' || !message ||
         typeof time !== 'string' || typeof type !== 'string') {
       if (typeof acknowledge === 'function') acknowledge({ success: false, message: 'Invalid message' });
@@ -175,7 +178,7 @@ io.on('connection', (socket) => {
       const result = await persistDirectMessage({
         sender: user,
         recipientEmail: receiver,
-        payload: { messageId, message, time, type }
+        payload: { messageId, message, time, type, replyToMessageId }
       });
 
       if (result.pending) {
@@ -189,7 +192,10 @@ io.on('connection', (socket) => {
           fullName: user.fullName,
           isSeen: result.message.isSeen,
           createdAt: result.message.createdAt,
-          deliveryId: result.deliveryId
+          deliveryId: result.deliveryId,
+          replyTo: result.message.replyTo,
+          reactions: result.message.reactions || [],
+          isDeleted: result.message.isDeleted || false
         });
       }
       if (typeof acknowledge === 'function') acknowledge({ success: true });
