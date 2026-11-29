@@ -12,7 +12,8 @@ Configure these in the server environment (for example, Render) or in a local
 - `GMAIL_REFRESH_TOKEN`
 - `GMAIL_USER` — the Gmail or Google Workspace address authorized by the token
 - `SENDER_NAME` — optional; defaults to `Connekt`
-- `BASE_URL` — frontend origin used in password-reset links
+- `BASE_URL` — frontend origin used in password-reset links (for example,
+  `https://appconnekt.vercel.app`).
 
 Never commit real OAuth credentials or refresh tokens.
 
