@@ -8,6 +8,7 @@ import chatRoutes from './Routes/chatRoutes.js';
 import dotenv from 'dotenv';
 import User from './Models/User.js';
 import Group from './Models/Group.js';
+import UndeliverdMessage from './Models/UndeliveredMessage.js';
 import authenticateSocket from './Middleware/authenticateSocket.js';
 
 dotenv.config();
@@ -144,14 +145,35 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('sendMessage', async ({ messageId, receiver, message, time, type } = {}) => {
-    if (!messageId || typeof receiver !== 'string' || typeof message !== 'string' || !message) return;
+  socket.on('sendMessage', async ({ messageId, receiver, message, time, type } = {}, acknowledge) => {
+    if (!messageId || typeof receiver !== 'string' || typeof message !== 'string' || !message ||
+        typeof time !== 'string' || typeof type !== 'string') {
+      if (typeof acknowledge === 'function') acknowledge({ success: false, message: 'Invalid message' });
+      return;
+    }
 
     try {
       const recipient = await User.findOne({ emailId: receiver }).select('emailId');
-      if (!recipient) return;
+      if (!recipient) {
+        if (typeof acknowledge === 'function') acknowledge({ success: false, message: 'Recipient not found' });
+        return;
+      }
+
+      const queuedMessage = await UndeliverdMessage.create({
+        senderId: user.emailId,
+        fullName: user.fullName,
+        receiverIds: [recipient.emailId],
+        messageStoreId: recipient.emailId,
+        message,
+        messageId,
+        time,
+        type,
+        isSeen: false
+      });
+
       io.to(recipient.emailId).emit('receiveMessage', {
         messageId,
+        deliveryId: queuedMessage._id.toString(),
         sender: user.emailId,
         message,
         time,
@@ -159,8 +181,10 @@ io.on('connection', (socket) => {
         fullName: user.fullName,
         isSeen: false
       });
+      if (typeof acknowledge === 'function') acknowledge({ success: true });
     } catch (error) {
       console.error('Unable to deliver direct message:', error);
+      if (typeof acknowledge === 'function') acknowledge({ success: false, message: 'Unable to send message' });
     }
   });
 

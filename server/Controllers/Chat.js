@@ -666,39 +666,51 @@ export const getUndeliveredMessages = async (req,res) => {
     const receiverId = req.auth.emailId;
 
     try {
-        // Fetch messages where the receiverIds array contains the specified receiverId
         const messages = await UndeliverdMessage.find({
           receiverIds: receiverId,
         });
     
-        // Send messages immediately to the client
         res.status(200).json({
           success: true,
           response: messages,
         });
-
-        // mark all messages as isSeen true
-        for (const message of messages) {
-            // Remove the receiverId from the receiverIds array
-            message.receiverIds = message.receiverIds.filter((id) => id !== receiverId);
-    
-            // If receiverIds is now empty, delete the message; otherwise, save the updated message
-            if (message.receiverIds.length === 0) {
-            await UndeliverdMessage.updateOne({ _id: message._id },{
-                receiverIds:message.receiverIds,
-                isSeen:true
-            });
-            } else {
-            await message.save();
-            }
-        }
     } catch (error) {
+        console.error('Unable to fetch undelivered messages:', error);
         return res.status(500).json({
             success:false,
-            message:error
+            message:'Unable to fetch undelivered messages'
         })
     }
 
+}
+
+export const acknowledgeUndeliveredMessages = async (req,res) => {
+    const receiverId = req.auth.emailId;
+    const { messageIds } = req.body;
+
+    if (!Array.isArray(messageIds) || messageIds.length === 0 ||
+        !messageIds.every((id) => typeof id === 'string' && mongoose.isValidObjectId(id))) {
+        return res.status(400).json({
+            success: false,
+            message: 'Valid message IDs are required'
+        });
+    }
+
+    try {
+        const ids = messageIds.map((id) => new mongoose.Types.ObjectId(id));
+        await UndeliverdMessage.updateMany(
+            { _id: { $in: ids }, receiverIds: receiverId },
+            { $pull: { receiverIds: receiverId } }
+        );
+
+        return res.status(200).json({ success: true });
+    } catch (error) {
+        console.error('Unable to acknowledge undelivered messages:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to acknowledge undelivered messages'
+        });
+    }
 }
 
 export const getMyOfflineMessages = async (req,res) => {

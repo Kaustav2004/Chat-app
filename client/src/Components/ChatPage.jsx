@@ -127,9 +127,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 });
                 const data = await response.json();
 
-                if(!chats){
-                    setChats(data.response.chats);
-                }
+                setChats((prevChats) => ({
+                    ...(data.response.chats || {}),
+                    ...(prevChats || {})
+                }));
                 // Update profile info
                 myFullName.current = data.response.fullName;
                 myProfilePic.current = data.response.profilePhoto;
@@ -188,7 +189,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     
                 // }
                 
-                await fetchChatStatuses(); // Call to fetch chat statuses
+                await fetchChatStatuses(chats || data.response.chats || {});
 
             } catch (error) {
                 console.error('Error fetching user info:', error);
@@ -197,11 +198,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             }
         };
     
-        const fetchChatStatuses = async () => {
-            if(!chats){
+        const fetchChatStatuses = async (chatsToCheck) => {
+            if(chatsToCheck){
                 try {
-                    const promises = Object.keys(chats).map(async (email) => {
-                        if(chats[email]?.type !== 'Group'){
+                    const promises = Object.keys(chatsToCheck).map(async (email) => {
+                        if(chatsToCheck[email]?.type !== 'Group'){
                             const response = await authenticatedFetch(`${BackendUrl}/api/v1/fetchStatus`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
@@ -249,47 +250,63 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ receiverId: emailId }),
                 });
+                if (!response.ok) {
+                    throw new Error('Unable to fetch pending messages');
+                }
                 const data = await response.json();
+                if (!data.success) {
+                    throw new Error(data.message || 'Unable to fetch pending messages');
+                }
 
-                if(data.success){
-                    if(data.response && data.response.length>0){
-                        data.response.forEach(msg => {
-                            setChats((prevChats) => {
-                                const updatedChats = { ...prevChats };
-                                if (!updatedChats[msg.senderId]) {
-                                    updatedChats[msg.senderId] = { messages: [], lastMessage: {},profilePhoto:'',unreadMessages:0,in:true};
-                                }
+                const messages = data.response || [];
+                messages.forEach((msg) => {
+                    receiveMessageIds.current.add(msg.messageId);
+                    setChats((prevChats) => {
+                        const updatedChats = { ...prevChats };
+                        if (!updatedChats[msg.senderId]) {
+                            updatedChats[msg.senderId] = { messages: [], lastMessage: {}, profilePhoto: '', unreadMessages: 0, in: true };
+                        }
+                        updatedChats[msg.senderId].messages ||= [];
 
-                                // Check if the message already exists by its unique messageId
-                                const messageExists = updatedChats[msg.senderId].messages.some(
-                                    (m) => m.messageId === msg.messageId
-                                );
+                        const messageExists = updatedChats[msg.senderId].messages.some(
+                            (existingMessage) => existingMessage.messageId === msg.messageId
+                        );
 
-                                if(!messageExists){
-                                    updatedChats[msg.senderId].fullName = msg.fullName;
-                                    const numOfUnreadMessage=updatedChats[msg.senderId].unreadMessages+1;
-                                    updatedChats[msg.senderId].unreadMessages=numOfUnreadMessage;
-                                    updatedChats[msg.senderId].messages.push({
-                                        messageId: msg.messageId,
-                                        message: msg.message,
-                                        time: msg.time,
-                                        type:msg.type,
-                                        isSeen: false
-                                    });
-                
-                                    updatedChats[msg.senderId].lastMessage = {
-                                        message: msg.message,
-                                        time: msg.time
-                                    };
-                                }
-                               
-                                return updatedChats;
+                        if (!messageExists) {
+                            updatedChats[msg.senderId].fullName = msg.fullName;
+                            updatedChats[msg.senderId].unreadMessages = (updatedChats[msg.senderId].unreadMessages || 0) + 1;
+                            updatedChats[msg.senderId].messages.push({
+                                messageId: msg.messageId,
+                                sender: msg.fullName,
+                                senderEmail: msg.senderId,
+                                message: msg.message,
+                                time: msg.time,
+                                type: msg.type,
+                                isSeen: false
                             });
-                        });
-                    }   
+                            updatedChats[msg.senderId].lastMessage = {
+                                message: msg.message,
+                                time: msg.time
+                            };
+                        }
+
+                        return updatedChats;
+                    });
+                });
+
+                if (messages.length > 0) {
+                    const acknowledgeResponse = await authenticatedFetch(`${BackendUrl}/api/v1/ackUndeliveredMessages`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ messageIds: messages.map((msg) => msg._id) }),
+                    });
+                    const acknowledgement = await acknowledgeResponse.json();
+                    if (!acknowledgeResponse.ok || !acknowledgement.success) {
+                        throw new Error(acknowledgement.message || 'Unable to acknowledge pending messages');
+                    }
                 }
             } catch (error) {
-                console.log(error);
+                console.error('Unable to fetch undelivered messages:', error);
             }
         }
 
@@ -334,9 +351,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         }
 
         fetchUserInfo();
-        fetchUndeliveredMessages();
-        fetchMyOfflineMessagesStatus();
 
+        newSocket.on('connect', () => {
+            fetchUndeliveredMessages();
+            fetchMyOfflineMessagesStatus();
+        });
         newSocket.on('disconnect', () => {
             console.log('Disconnected from the server');
         });
@@ -393,7 +412,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const sendHandler = async (e) => {
         e.preventDefault();
 
-        if(message==='') return;
+        if(message==='' || !currEmailID) return;
         
         const messageId = Date.now();
         const timestamp = Date().split("GMT")[0].trim();
@@ -402,50 +421,48 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             // Add the message ID to the Set
             sentMessageIds.current.add(messageId);
 
-            // check user is online or offline
-            // if user is in online
-            if(chats[currEmailID].status==='online'){
-                socket.emit('sendMessage', {
-                    messageId: messageId,
-                    sender: emailId,
-                    receiver: currEmailID,
-                    message: message,
-                    time: timestamp,
-                    type:'text',
-                    fullName: myFullName.current,
-                    isSeen: false
-                });
-            }
-            
-
-            // if user is offline
-            else{
-                // store in DB
+            let sendSucceeded = false;
+            if (socket?.connected) {
+                try {
+                    const result = await socket.timeout(10000).emitWithAck('sendMessage', {
+                        messageId,
+                        receiver: currEmailID,
+                        message,
+                        time: timestamp,
+                        type: 'text'
+                    });
+                    sendSucceeded = result.success;
+                    if (!sendSucceeded) toast.error(result.message || 'Message could not be sent');
+                } catch (error) {
+                    toast.error('Message could not be sent. Please try again.');
+                }
+            } else {
                 try {
                     const response = await authenticatedFetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ 
-                            senderId: emailId,
+                        body: JSON.stringify({
                             receiverIds: [currEmailID],
                             message: message,
                             messageId:messageId,
                             time: timestamp,
                             type:'text',
-                            fullName: myFullName.current,
                             isSeen:false,
                             messageStoreId:currEmailID
                         }),
                     });
                     const data = await response.json();
 
-                    if(!data.success){
-                        toast.error(`${data.message}`);
-                    }
-
+                    sendSucceeded = response.ok && data.success;
+                    if (!sendSucceeded) toast.error(data.message || 'Message could not be saved');
                 } catch (error) {
-                   toast.error(`${data.message}`);
+                    toast.error('Message could not be saved. Please try again.');
                 }
+            }
+
+            if (!sendSucceeded) {
+                sentMessageIds.current.delete(messageId);
+                return;
             }
 
             // Update chats state
@@ -1348,9 +1365,14 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const fileUploadHandler = async(event) => {
         setIsUploading(true);
-        const file = event.target.files[0];
+        const file = event.target.files?.[0];
+        if (!file || !currEmailID) {
+            setIsUploading(false);
+            return;
+        }
         if (file.size > 5 * 1024 * 1024) {
             toast.error('File size exceeds 5MB!');
+            setIsUploading(false);
             return;
         }
         if (file) {
@@ -1366,6 +1388,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 });
         
                 const data = await response.json();
+                if (!response.ok || !data.success || !data.url) {
+                    toast.error(data.message || 'File upload failed');
+                    return;
+                }
 
                 const messageId = Date.now();
                 const timestamp = Date().split("GMT")[0].trim();
@@ -1374,50 +1400,48 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     // Add the message ID to the Set
                     sentMessageIds.current.add(messageId);
         
-                    // check user is online or offline
-                    // if user is in online
-                    if(chats[currEmailID].status==='online'){
-                        socket.emit('sendMessage', {
-                            messageId: messageId,
-                            sender: emailId,
-                            type:'file',
-                            receiver: currEmailID,
-                            message: data.url,
-                            time: timestamp,
-                            fullName: myFullName.current,
-                            isSeen: false
-                        });
-                    }
-                    
-        
-                    // if user is offline
-                    else{
-                        // store in DB
+                    let sendSucceeded = false;
+                    if (socket?.connected) {
+                        try {
+                            const result = await socket.timeout(10000).emitWithAck('sendMessage', {
+                                messageId,
+                                receiver: currEmailID,
+                                message: data.url,
+                                time: timestamp,
+                                type: 'file'
+                            });
+                            sendSucceeded = result.success;
+                            if (!sendSucceeded) toast.error(result.message || 'File could not be sent');
+                        } catch (error) {
+                            toast.error('File could not be sent. Please try again.');
+                        }
+                    } else {
                         try {
                             const response1 = await authenticatedFetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({ 
-                                    senderId: emailId,
                                     receiverIds: [currEmailID],
                                     message: data.url,
                                     type: 'file',
                                     messageId:messageId,
                                     time: timestamp,
-                                    fullName: myFullName.current,
                                     isSeen:false,
                                     messageStoreId:currEmailID
                                 }),
                             });
                             const data1 = await response1.json();
         
-                            if(!data1.success){
-                                toast.error(`${data1.message}`);
-                            }
-        
+                            sendSucceeded = response1.ok && data1.success;
+                            if (!sendSucceeded) toast.error(data1.message || 'File could not be saved');
                         } catch (error) {
-                           toast.error(`${data.message}`);
+                            toast.error('File could not be saved. Please try again.');
                         }
+                    }
+
+                    if (!sendSucceeded) {
+                        sentMessageIds.current.delete(messageId);
+                        return;
                     }
         
                     // Update chats state
@@ -1457,7 +1481,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
 
             } catch (error) {
-                console.log(error);
+                console.error('Unable to upload or send file:', error);
+                toast.error('File could not be uploaded or sent. Please try again.');
             }  finally {
                 setIsUploading(false);
             }
@@ -1686,7 +1711,21 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     });
                     getUserInfo(data.sender);
                 }
-                
+
+                if (data.deliveryId) {
+                    authenticatedFetch(`${BackendUrl}/api/v1/ackUndeliveredMessages`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ messageIds: [data.deliveryId] }),
+                    }).then(async (response) => {
+                        const acknowledgement = await response.json();
+                        if (!response.ok || !acknowledgement.success) {
+                            throw new Error(acknowledgement.message || 'Unable to acknowledge message');
+                        }
+                    }).catch((error) => {
+                        console.error('Unable to acknowledge received message:', error);
+                    });
+                }
             });
 
             socket.on('addGroup',(data)=>{
