@@ -11,6 +11,7 @@ import Group from './Models/Group.js';
 import authenticateSocket from './Middleware/authenticateSocket.js';
 import { registerSocketServer } from './Realtime.js';
 import { persistDirectMessage, persistGroupMessage } from './Services/messageStore.js';
+import { healthCheck } from './Controllers/Health.js';
 
 dotenv.config();
 
@@ -55,6 +56,7 @@ app.use(express.json());
 app.get('/', (req, res) => {
   res.send(`Home Backend`);
 });
+app.get('/healthz', healthCheck);
 
 // Use the routes
 app.use("/api/v1", authRoutes);
