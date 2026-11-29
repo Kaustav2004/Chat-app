@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useState,useRef } from 'react';
 import { io } from 'socket.io-client';
 import { Avatar, Box, Button, Container, TextField, Typography, IconButton,InputAdornment,Tooltip,List,ListItem,ListItemText,Backdrop,CircularProgress } from '@mui/material';
+import Popper from '@mui/material/Popper';
 import toast from 'react-hot-toast';
 import { useParams, useNavigate } from 'react-router-dom';
 import CloseIcon from '@mui/icons-material/Close';
@@ -106,6 +107,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [replyTarget, setReplyTarget] = useState(null);
     const [reportTarget, setReportTarget] = useState(null);
     const [reportReason, setReportReason] = useState('spam');
+    const [messageActionsAnchor, setMessageActionsAnchor] = useState(null);
+    const messageActionsTimeoutRef = useRef(null);
     const [searchOpen, setSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState([]);
@@ -156,10 +159,28 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     };
 
     useEffect(() => {
+        window.clearTimeout(messageActionsTimeoutRef.current);
         setReplyTarget(null);
         setSearchResults([]);
         setReportsOpen(false);
+        setMessageActionsAnchor(null);
     }, [currEmailID]);
+
+    useEffect(() => () => {
+        window.clearTimeout(messageActionsTimeoutRef.current);
+    }, []);
+
+    const showMessageActions = (messageId, anchorEl) => {
+        window.clearTimeout(messageActionsTimeoutRef.current);
+        setMessageActionsAnchor({ messageId: String(messageId), anchorEl });
+    };
+
+    const hideMessageActionsSoon = () => {
+        window.clearTimeout(messageActionsTimeoutRef.current);
+        messageActionsTimeoutRef.current = window.setTimeout(() => {
+            setMessageActionsAnchor(null);
+        }, 180);
+    };
 
     const StyledBadge = styled(Badge)(({ theme }) => ({
         '& .MuiBadge-badge': {
@@ -2799,7 +2820,10 @@ return (
                             {/* messages display */}
                             <div
                                 ref={messageListRef}
-                                onScroll={handleMessageListScroll}
+                                onScroll={(event) => {
+                                    handleMessageListScroll(event);
+                                    setMessageActionsAnchor(null);
+                                }}
                                 className="connekt-chat-messages flex-1 overflow-y-auto p-4 mt-14 rounded-md"
                             >
                                 {historyLoading[currEmailID] && chats[currEmailID]?.messages?.length > 0 && (
@@ -2822,8 +2846,16 @@ return (
                                                 className={`connekt-message-row flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}
                                             >
                                                 <Box
-                                                    className={`connekt-message-bubble max-w-[70%] p-2 rounded-lg ${isUserMessage ? 'connekt-message-own bg-indigo-500 text-white' : 'connekt-message-incoming bg-indigo-50 text-black'}`}
-                                                >   
+                                                    className="connekt-message-stack"
+                                                    onMouseEnter={(event) => showMessageActions(msg.messageId, event.currentTarget)}
+                                                    onMouseLeave={hideMessageActionsSoon}
+                                                    onFocus={(event) => showMessageActions(msg.messageId, event.currentTarget)}
+                                                    onBlur={hideMessageActionsSoon}
+                                                    onTouchStart={(event) => showMessageActions(msg.messageId, event.currentTarget)}
+                                                >
+                                                    <Box
+                                                        className={`connekt-message-bubble max-w-full p-2 rounded-lg ${isUserMessage ? 'connekt-message-own bg-indigo-500 text-white' : 'connekt-message-incoming bg-indigo-50 text-black'}`}
+                                                    >
                                                     {
                                                         msg?.sender &&
 
@@ -2910,7 +2942,24 @@ return (
                                                             </div>
                                                         )}
 
-                                                        <div className="connekt-reaction-list mt-2 flex flex-wrap items-center gap-1">
+                                                        <Box className='flex gap-1'>
+                                                        <Typography variant="caption font-AfacadFlux" className="text-gray-400 block text-right">
+                                                            {msg.time}
+                                                        </Typography>
+
+                                                        { isUserMessage &&
+                                                            <DoneAllOutlinedIcon
+                                                        sx={{
+                                                            color: msg.isSeen ? '#7abcfa' :'#cdd1d4'
+                                                        }}/>
+                                                        }
+                                                    </Box>
+                                                    </Box>
+                                                    {Object.entries((msg.reactions || []).reduce((counts, reaction) => {
+                                                        counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1;
+                                                        return counts;
+                                                    }, {})).length > 0 && (
+                                                        <div className={`connekt-reaction-list ${isUserMessage ? 'justify-end' : 'justify-start'}`}>
                                                             {Object.entries((msg.reactions || []).reduce((counts, reaction) => {
                                                                 counts[reaction.emoji] = (counts[reaction.emoji] || 0) + 1;
                                                                 return counts;
@@ -2926,82 +2975,100 @@ return (
                                                                     {emoji} {count}
                                                                 </button>
                                                             ))}
-                                                            {!msg.isDeleted && msg.type !== 'AlertMessage' && (
-                                                                <div className="connekt-message-toolbar" role="toolbar" aria-label="Message actions">
-                                                                    {['👍', '❤️', '😂', '😮', '😢', '🙏'].map((emoji) => (
-                                                                        <button
-                                                                            type="button"
-                                                                            key={emoji}
-                                                                            onClick={() => toggleReaction(msg, emoji)}
-                                                                            className="connekt-toolbar-button connekt-toolbar-emoji"
-                                                                            aria-label={`React with ${emoji}`}
-                                                                            title={`React with ${emoji}`}
-                                                                        >
-                                                                            {emoji}
-                                                                        </button>
-                                                                    ))}
-                                                                    <button
-                                                                        type="button"
-                                                                        className="connekt-toolbar-button"
-                                                                        aria-label="Reply to message"
-                                                                        title="Reply"
-                                                                        onClick={() => setReplyTarget({
-                                                                            messageId: msg.messageId,
-                                                                            senderName: isUserMessage ? 'You' : (msg.sender || msg.senderEmail),
-                                                                            message: msg.message
-                                                                        })}
-                                                                    >
-                                                                        <ReplyRoundedIcon fontSize="small" />
-                                                                    </button>
-                                                                    {!isUserMessage && (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="connekt-toolbar-button"
-                                                                            aria-label="Report message"
-                                                                            title="Report"
-                                                                            onClick={() => {
-                                                                                setReportTarget(msg);
-                                                                                setReportReason('spam');
-                                                                            }}
-                                                                        >
-                                                                            <FlagOutlinedIcon fontSize="small" />
-                                                                        </button>
-                                                                    )}
-                                                                    {(isUserMessage ||
-                                                                        (chats[currEmailID]?.type === 'Group' &&
-                                                                            chats[currEmailID]?.admins?.includes(emailId))) && (
-                                                                        <button
-                                                                            type="button"
-                                                                            className="connekt-toolbar-button connekt-toolbar-delete"
-                                                                            aria-label="Delete message"
-                                                                            title="Delete"
-                                                                            onClick={() => {
-                                                                                if (window.confirm('Delete this message for everyone?')) {
-                                                                                    moderateMessage(msg, 'delete');
-                                                                                }
-                                                                            }}
-                                                                        >
-                                                                            <DeleteOutlineRoundedIcon fontSize="small" />
-                                                                        </button>
-                                                                    )}
-                                                                </div>
-                                                            )}
                                                         </div>
-
-                                                        <Box className='flex gap-1'>
-                                                        <Typography variant="caption font-AfacadFlux" className="text-gray-400 block text-right">
-                                                            {msg.time}
-                                                        </Typography>
-
-                                                        { isUserMessage &&
-                                                            <DoneAllOutlinedIcon 
-                                                        sx={{
-                                                            color: msg.isSeen ? '#7abcfa' :'#cdd1d4'
-                                                        }}/>
-                                                        }
-                                                    </Box>
-                                                   
+                                                    )}
                                                 </Box>
+                                                <Popper
+                                                    open={messageActionsAnchor?.messageId === String(msg.messageId) &&
+                                                        msg.type !== 'AlertMessage' && !msg.isDeleted}
+                                                    anchorEl={messageActionsAnchor?.anchorEl}
+                                                    placement="top-end"
+                                                    modifiers={[
+                                                        {
+                                                            name: 'flip',
+                                                            options: {
+                                                                boundary: messageListRef.current || 'clippingParents',
+                                                                rootBoundary: 'viewport',
+                                                                padding: 8,
+                                                                fallbackPlacements: ['bottom-end', 'top-start', 'bottom-start']
+                                                            }
+                                                        },
+                                                        {
+                                                            name: 'preventOverflow',
+                                                            options: {
+                                                                boundary: messageListRef.current || 'clippingParents',
+                                                                rootBoundary: 'viewport',
+                                                                padding: 8
+                                                            }
+                                                        }
+                                                    ]}
+                                                    onMouseEnter={() => window.clearTimeout(messageActionsTimeoutRef.current)}
+                                                    onMouseLeave={hideMessageActionsSoon}
+                                                >
+                                                    <div className="connekt-message-toolbar" role="toolbar" aria-label="Message actions">
+                                                        {['👍', '❤️', '😂', '😮', '😢', '🙏'].map((emoji) => (
+                                                            <button
+                                                                type="button"
+                                                                key={emoji}
+                                                                onClick={() => toggleReaction(msg, emoji)}
+                                                                className="connekt-toolbar-button connekt-toolbar-emoji"
+                                                                aria-label={`React with ${emoji}`}
+                                                                title={`React with ${emoji}`}
+                                                            >
+                                                                {emoji}
+                                                            </button>
+                                                        ))}
+                                                        <button
+                                                            type="button"
+                                                            className="connekt-toolbar-button"
+                                                            aria-label="Reply to message"
+                                                            title="Reply"
+                                                            onClick={() => {
+                                                                setReplyTarget({
+                                                                    messageId: msg.messageId,
+                                                                    senderName: isUserMessage ? 'You' : (msg.sender || msg.senderEmail),
+                                                                    message: msg.message
+                                                                });
+                                                                setMessageActionsAnchor(null);
+                                                            }}
+                                                        >
+                                                            <ReplyRoundedIcon fontSize="small" />
+                                                        </button>
+                                                        {!isUserMessage && (
+                                                            <button
+                                                                type="button"
+                                                                className="connekt-toolbar-button"
+                                                                aria-label="Report message"
+                                                                title="Report"
+                                                                onClick={() => {
+                                                                    setReportTarget(msg);
+                                                                    setReportReason('spam');
+                                                                    setMessageActionsAnchor(null);
+                                                                }}
+                                                            >
+                                                                <FlagOutlinedIcon fontSize="small" />
+                                                            </button>
+                                                        )}
+                                                        {(isUserMessage ||
+                                                            (chats[currEmailID]?.type === 'Group' &&
+                                                                chats[currEmailID]?.admins?.includes(emailId))) && (
+                                                            <button
+                                                                type="button"
+                                                                className="connekt-toolbar-button connekt-toolbar-delete"
+                                                                aria-label="Delete message"
+                                                                title="Delete"
+                                                                onClick={() => {
+                                                                    if (window.confirm('Delete this message for everyone?')) {
+                                                                        moderateMessage(msg, 'delete');
+                                                                    }
+                                                                    setMessageActionsAnchor(null);
+                                                                }}
+                                                            >
+                                                                <DeleteOutlineRoundedIcon fontSize="small" />
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </Popper>
                                             </Box>
                                         );
                                     })

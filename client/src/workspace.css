@@ -328,6 +328,13 @@
   z-index: 4;
 }
 
+.connekt-message-stack {
+  display: flex;
+  width: fit-content;
+  max-width: 70%;
+  flex-direction: column;
+}
+
 .connekt-message-own {
   border-color: #6366f1;
   border-radius: 14px 14px 4px 14px !important;
@@ -355,7 +362,12 @@
 }
 
 .connekt-reaction-list {
-  min-height: 28px;
+  display: flex;
+  min-height: 25px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 4px 0;
 }
 
 .connekt-reaction-count {
@@ -379,10 +391,6 @@
 }
 
 .connekt-message-toolbar {
-  position: absolute;
-  right: 6px;
-  bottom: calc(100% - 5px);
-  z-index: 5;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -391,17 +399,7 @@
   padding: 4px;
   background: #111827;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(4px);
-  transition: opacity 120ms ease, transform 120ms ease;
-}
-
-.connekt-message-bubble:hover .connekt-message-toolbar,
-.connekt-message-bubble:focus-within .connekt-message-toolbar {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
+  white-space: nowrap;
 }
 
 .connekt-toolbar-button {
@@ -684,16 +682,8 @@
     padding: 12px !important;
   }
 
-  .connekt-message-bubble {
-    max-width: 88% !important;
-  }
-
-  .connekt-message-toolbar {
-    position: static;
-    margin-left: 2px;
-    opacity: 1;
-    pointer-events: auto;
-    transform: none;
+  .connekt-message-stack {
+    max-width: 88%;
   }
 
   .connekt-profile {
