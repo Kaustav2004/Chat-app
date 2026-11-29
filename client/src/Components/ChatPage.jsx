@@ -659,7 +659,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     toast.success(`${data.message}`);
                     preserveScrollRef.current = null;
                     setCurrEmailID(receiverEmailID);
-                    loadConversationHistory(receiverEmailID, null, 'direct');
+                    loadConversationHistory(
+                        receiverEmailID,
+                        null,
+                        'direct',
+                        receiverEmailID !== currEmailID
+                    );
                      // Store the userName in chats if the email doesn't exist yet
                     setChats((prevChats) => {
                         const updatedChats = { ...prevChats };
@@ -685,17 +690,24 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const currentEmailHandler = (email) => {
         preserveScrollRef.current = null;
+        const conversationChanged = email !== currEmailID;
         setCurrEmailID(email);
         const conversationType = chats[email]?.type === 'Group' ? 'group' : 'direct';
-        loadConversationHistory(email, null, conversationType);
+        loadConversationHistory(email, null, conversationType, conversationChanged);
 
         if (isSmallScreen) {
             setShowChatList(false);  // Hide chat list on small screens when a chat is selected
         }
     };
 
-    const loadConversationHistory = async (conversationId, before = null, knownConversationType = null) => {
+    const loadConversationHistory = async (
+        conversationId,
+        before = null,
+        knownConversationType = null,
+        forceRefresh = false
+    ) => {
         if (!conversationId) return;
+        if (!before && !forceRefresh && historyLoadedRef.current.has(conversationId)) return;
         const conversationType = knownConversationType ||
             (chats[conversationId]?.type === 'Group' ? 'group' : 'direct');
         const requestKey = `${conversationType}:${conversationId}:${before || 'latest'}`;
