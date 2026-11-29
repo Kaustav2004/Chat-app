@@ -26,6 +26,7 @@ import PdfPreview from '../Util/PdfViewer';
 import BackupIcon from '@mui/icons-material/Backup';
 import PublishIcon from '@mui/icons-material/Publish';
 import authenticatedFetch from '../Util/authenticatedFetch';
+import { createRequestId, logClient } from '../Util/logger';
 
 const createMessageId = () => globalThis.crypto.randomUUID();
 
@@ -41,7 +42,7 @@ const getChatSummaries = (emailId) => {
             }
         ]));
     } catch (error) {
-        console.error('Unable to load cached chat summaries:', error);
+        logClient('error', 'chat.cache.load_failed', { error });
         return {};
     }
 };
@@ -157,9 +158,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             return;
         }
         setmainPageLoad(true);
+        const socketRequestId = createRequestId();
         const newSocket = io(`${BackendUrl}/`, {
             auth: {
-                token: localStorage.getItem('token')
+                token: localStorage.getItem('token'),
+                requestId: socketRequestId
             }
         });
     
@@ -243,7 +246,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 await fetchChatStatuses(chats || data.response.chats || {});
 
             } catch (error) {
-                console.error('Error fetching user info:', error);
+                logClient('error', 'chat.account.load_failed', { error });
             } finally {
                 setmainPageLoad(false);
             }
@@ -288,7 +291,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         return updatedChats;
                     });
                 } catch (error) {
-                    console.error('Error fetching chat statuses:', error);
+                    logClient('error', 'chat.presence.fetch_failed', { error });
                 }    
             }
             
@@ -359,7 +362,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     }
                 }
             } catch (error) {
-                console.error('Unable to fetch undelivered messages:', error);
+                logClient('error', 'chat.pending_messages.fetch_failed', { error });
             }
         }
 
@@ -399,26 +402,31 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     }
                 }
             } catch (error) {
-             console.log(error);   
+             logClient('error', 'chat.offline_status.fetch_failed', { error });
             }
         }
 
         fetchUserInfo();
 
         newSocket.on('connect', () => {
+            logClient('info', 'socket.connected', { requestId: socketRequestId, socketId: newSocket.id });
             fetchUndeliveredMessages();
             fetchMyOfflineMessagesStatus();
         });
         newSocket.on('disconnect', (reason) => {
+            logClient('warn', 'socket.disconnected', { requestId: socketRequestId, reason });
             if (reason === 'io server disconnect' && localStorage.getItem('token')) {
                 finishLogoutHandler();
                 return;
             }
-            console.log('Disconnected from the server');
+            logClient('warn', 'socket.disconnected', { reason });
         });
     
         newSocket.on('connect_error', (err) => {
-            console.error('Connection Error:', err);
+            logClient('error', 'socket.connection_failed', {
+                requestId: socketRequestId,
+                message: err.message
+            });
         });
     
         setSocket(newSocket); // Set the socket state
@@ -439,7 +447,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 if (result?.success) return true;
                 throw new Error(result?.message || 'Message could not be sent');
             } catch (socketError) {
-                console.warn('Socket send did not confirm; retrying with the same message ID:', socketError);
+                logClient('warn', 'message.socket_send_retrying_http', { error: socketError });
             }
         }
 
@@ -462,7 +470,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 if (result?.success) return true;
                 throw new Error(result?.message || 'Group message could not be sent');
             } catch (socketError) {
-                console.warn('Socket send did not confirm; retrying with the same message ID:', socketError);
+                logClient('warn', 'message.group_socket_send_retrying_http', { error: socketError });
             }
         }
 
@@ -635,7 +643,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             });
 
         } catch (error) {
-            console.log(error);
+            logClient('error', 'chat.user_lookup.failed', { error });
         }
         
     }
@@ -682,7 +690,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     toast.error(`${data.message}`);
                 }
             } catch (error) {
-                console.log(error);
+                logClient('error', 'chat.user_lookup.failed', { error });
             }
             setReceiverEmailID('');
         }
@@ -768,7 +776,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             }));
             if (!before) historyLoadedRef.current.add(conversationId);
         } catch (error) {
-            console.error('Unable to load conversation history:', error);
+            logClient('error', 'chat.history.load_failed', { error });
             toast.error(error.message || 'Unable to load message history');
         } finally {
             historyRequestRef.current.delete(requestKey);
@@ -1025,7 +1033,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                   setError('User does not exist');
                 }
             } catch (error) {
-                console.error('Error checking user:', error);
+                logClient('error', 'chat.user_check.failed', { error });
                 setError('Error checking user');
             }
         }
@@ -1437,7 +1445,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                             toast.success("Done");
                         }
                    } catch (error) {
-                        console.log(error);
+                        logClient('error', 'chat.group_action.failed', { error });
                    }
                    
                 }else{
@@ -1447,7 +1455,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             setnewMember('');
  
         } catch (error) {
-            console.log(error);
+            logClient('error', 'chat.group_action.failed', { error });
         }
     }
 
@@ -1485,7 +1493,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                             toast.success("Done");
                         }
                    } catch (error) {
-                        console.log(error);
+                        logClient('error', 'chat.group_action.failed', { error });
                    }
                    
                 }
@@ -1496,7 +1504,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             setnewMember('');
  
         } catch (error) {
-            console.log(error);
+            logClient('error', 'chat.group_action.failed', { error });
         }
     }
 
@@ -1586,7 +1594,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
 
             } catch (error) {
-                console.error('Unable to upload or send file:', error);
+                logClient('error', 'chat.file_send.failed', { error });
                 toast.error('File could not be uploaded or sent. Please try again.');
             }  finally {
                 setIsUploading(false);
@@ -1679,7 +1687,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 }
 
             } catch (error) {
-                console.log(error);
+                logClient('error', 'chat.file_send.failed', { error });
             }  finally {
                 setIsUploading(false);
             }
@@ -1766,7 +1774,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 toast.error(`${data.message}`);
             }
         } catch (error) {
-            console.log(error);
+            logClient('error', 'chat.logout.failed', { error });
         } finally{
             setBackup(false);
         }
@@ -1794,7 +1802,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             }
             toast.error(result.message || 'Unable to log out. Please try again.');
         } catch (error) {
-            console.error('Logout request failed:', error);
+            logClient('error', 'auth.logout.failed', { error });
             toast.error('Unable to log out. Please try again.');
         }
     }
@@ -1847,7 +1855,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                             throw new Error(acknowledgement.message || 'Unable to acknowledge message');
                         }
                     }).catch((error) => {
-                        console.error('Unable to acknowledge received message:', error);
+                        logClient('error', 'message.delivery_ack.failed', { error });
                     });
                 }
             });
@@ -1982,7 +1990,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                             return updatedChats;
                         })
                     } catch (error) {
-                        console.log(error);
+                        logClient('error', 'chat.read_receipt.failed', { error });
                     }
                 }
 

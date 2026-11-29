@@ -9,6 +9,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { Camera, User, Mail, Lock, Key, Trash2, ArrowLeft, Check, ShieldCheck, AlertTriangle } from 'lucide-react';
 import authenticatedFetch from '../Util/authenticatedFetch';
+import { logClient } from '../Util/logger';
 
 const UpdateProfile = ({ emailIdCurr }) => {
     const BACKEND_URL = import.meta.env.VITE_BASE_URL;
@@ -111,7 +112,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
                 navigate('/auth');
             }
         } catch (error) {
-            console.log(error);
+            logClient('error', 'profile.update.failed', { error });
         }
         setOpen(false);
     };
@@ -136,7 +137,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
                 enqueueSnackbar('Try again', { variant: 'error' });
             }
         } catch (error) {
-            console.log(error);
+            logClient('error', 'profile.image_upload.failed', { error });
         }
     }
 
@@ -190,7 +191,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
                 enqueueSnackbar(`${data.message}`, { variant: 'error' });
             }
         } catch (error) {
-            console.log(error);
+            logClient('error', 'profile.load.failed', { error });
         }
     }
 

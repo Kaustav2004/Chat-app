@@ -15,6 +15,7 @@ import { disconnectUserSockets, emitToRoom, removeUserFromRoom } from '../Realti
 import { isValidPassword } from '../Util/validation.js';
 import { persistDirectMessage, persistGroupMessage } from '../Services/messageStore.js';
 import Message from '../Models/Message.js';
+import { logError } from '../Util/logger.js';
 
 const uploadDir = path.join(process.cwd(), 'uploads');
 if (!fs.existsSync(uploadDir)) {
@@ -49,7 +50,7 @@ const deleteImage = async (filename) => {
         await fs.promises.unlink(path.join(uploadDir, filename));
     } catch (error) {
         if (error.code !== 'ENOENT') {
-            console.error('Unable to remove temporary upload:', error);
+            logError('upload.temporary_file_cleanup_failed', error);
         }
     }
 };
@@ -94,7 +95,7 @@ export const checkUser = async (req, res) => {
             })
         }
     } catch (error) {
-        console.log(error);
+        logError('user.lookup_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: error.message
@@ -121,7 +122,7 @@ export const checkGroupName = async (req,res) => {
         }
     }
     catch(err){
-        console.error(err);
+        logError('group.name_check_failed', err, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: err.message
@@ -167,7 +168,7 @@ export const createGroup = async (req,res) => {
         })
     }
     catch(err){
-        console.error(err);
+        logError('group.create_failed', err, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: err.message
@@ -299,7 +300,7 @@ export const imageUpload = async (req, res) => {
             response: imageUrl
         });
     } catch (error) {
-        console.error('Image upload failed:', error);
+        logError('profile.image_upload_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: 'Unable to upload image'
@@ -339,7 +340,7 @@ export const uploadFile = async (req, res) => {
             url: data.secure_url
         });
     } catch (error) {
-        console.error('File upload failed:', error);
+        logError('chat.file_upload_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: 'Unable to upload file'
@@ -362,7 +363,7 @@ export const updateName = async (req,res) => {
             message:"Name Updated Successfully"
         })
     } catch (error) {
-        console.error(error);
+        logError('profile.name_update_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: error.message
@@ -413,7 +414,7 @@ export const updatePassword = async (req,res) => {
             message:"Password Updated Successfully"
         })
     } catch (error) {
-        console.error('Password update failed:', error);
+        logError('account.password_update_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success:false,
             message:'Unable to update password'
@@ -455,7 +456,7 @@ export const deleteAccount = async (req,res) => {
         
 
     } catch (error) {
-        console.error(error);
+        logError('account.delete_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: error.message
@@ -467,7 +468,6 @@ export const fetchStatus = async (req,res)=>{
     try{
         const {emailId} = req.body;
         const user = await User.findOne({emailId:emailId});
-        console.log(user);
         return res.status(200).json({
             success:true,
             message:"fetched Successfully",
@@ -476,7 +476,7 @@ export const fetchStatus = async (req,res)=>{
 
     }
     catch(err){
-        console.error(err);
+        logError('account.status_fetch_failed', err, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: err.message
@@ -545,7 +545,7 @@ export const addMember = async (req,res) => {
         })
 
     } catch (error) {
-        console.log(error);
+        logError('group.member_add_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success:false,
             message:error
@@ -640,7 +640,7 @@ export const removeMember = async (req, res) => {
         });
 
     } catch (error) {
-        console.log(error);
+        logError('group.member_remove_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: error.message,
@@ -729,7 +729,7 @@ export const undeliveredMessageStore = async (req,res) => {
         })
 
     } catch (error) {
-        console.error('Unable to store undelivered message:', error);
+        logError('message.delivery_queue_store_failed', error, { requestId: req.requestId });
         if (error instanceof TypeError || error.name === 'IdempotencyConflictError') {
             return res.status(400).json({ success: false, message: error.message });
         }
@@ -756,7 +756,7 @@ export const getUndeliveredMessages = async (req,res) => {
           response: messages,
         });
     } catch (error) {
-        console.error('Unable to fetch undelivered messages:', error);
+        logError('message.delivery_queue_fetch_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success:false,
             message:'Unable to fetch undelivered messages'
@@ -801,7 +801,7 @@ export const acknowledgeUndeliveredMessages = async (req,res) => {
 
         return res.status(200).json({ success: true });
     } catch (error) {
-        console.error('Unable to acknowledge undelivered messages:', error);
+        logError('message.delivery_ack_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: 'Unable to acknowledge undelivered messages'
@@ -829,6 +829,7 @@ export const getMyOfflineMessages = async (req,res) => {
         }
 
     } catch (error) {
+        logError('message.sender_status_fetch_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success:false,
             message:error
@@ -859,7 +860,7 @@ export const groupMessageStore = async (req,res) => {
         });
 
     } catch (error) {
-        console.error('Unable to store group message:', error);
+        logError('message.group_store_failed', error, { requestId: req.requestId });
         if (error instanceof TypeError || error.name === 'IdempotencyConflictError') {
             return res.status(400).json({ success: false, message: error.message });
         }
@@ -894,6 +895,7 @@ export const fetchGroupMessages = async (req,res) => {
         })
 
     } catch (error) {
+        logError('group.legacy_message_fetch_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success:false,
             messages:error.message
@@ -922,7 +924,7 @@ export const backUpChat = async (req,res)=>{
 
     }
     catch(err){
-        console.error(err);
+        logError('chat.backup_failed', err, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: err.message

@@ -12,6 +12,8 @@ import authenticateSocket from './Middleware/authenticateSocket.js';
 import { registerSocketServer } from './Realtime.js';
 import { persistDirectMessage, persistGroupMessage } from './Services/messageStore.js';
 import { healthCheck } from './Controllers/Health.js';
+import { log, logError } from './Util/logger.js';
+import { httpErrorHandler, requestLogging } from './Middleware/requestLogging.js';
 
 dotenv.config();
 
@@ -23,11 +25,12 @@ const corsOptions = {
   origin: '*',
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   credentials: true,
-  exposedHeaders: ['Retry-After'],
+  exposedHeaders: ['Retry-After', 'X-Request-Id'],
 };
 
 // Express CORS
 app.use(cors(corsOptions));
+app.use(requestLogging);
 
 
 const server = createServer(app);
@@ -61,10 +64,13 @@ app.get('/healthz', healthCheck);
 // Use the routes
 app.use("/api/v1", authRoutes);
 app.use("/api/v1", chatRoutes);
+app.use(httpErrorHandler);
 
 io.on('connection', (socket) => {
   const user = socket.data.user;
+  const requestId = socket.data.requestId;
   socket.join(user.emailId);
+  log('info', 'socket.connected', { requestId, socketId: socket.id });
   const tokenExpiryTimer = setTimeout(
     () => socket.disconnect(true),
     Math.max(0, user.expiresAt - Date.now())
@@ -77,7 +83,7 @@ io.on('connection', (socket) => {
   }).then(() => {
     io.emit('currStatus', { userId: user.emailId, status: 'online' });
   }).catch((error) => {
-    console.error('Unable to update socket presence:', error);
+    logError('socket.presence.update_failed', error, { requestId, socketId: socket.id });
     socket.disconnect(true);
   });
 
@@ -96,7 +102,7 @@ io.on('connection', (socket) => {
       }
       socket.join(group._id.toString());
     } catch (error) {
-      console.error('Unable to authorize room join:', error);
+      logError('socket.room.join_failed', error, { requestId, socketId: socket.id });
       socket.emit('roomError', { message: 'Unable to join this room' });
     }
   });
@@ -112,7 +118,7 @@ io.on('connection', (socket) => {
       if (!group || !group.members.includes(emailId)) return;
       io.to(emailId).emit('addGroup', { groupName: group.groupName, groupId: group._id });
     } catch (error) {
-      console.error('Unable to authorize group notification:', error);
+      logError('socket.group.notification_failed', error, { requestId, socketId: socket.id });
     }
   });
 
@@ -136,7 +142,7 @@ io.on('connection', (socket) => {
       });
       if (typeof acknowledge === 'function') acknowledge({ success: true });
     } catch (error) {
-      console.error('Unable to authorize group message:', error);
+      logError('socket.group.message_failed', error, { requestId, socketId: socket.id });
       if (typeof acknowledge === 'function') {
         acknowledge({ success: false, message: error.message || 'Unable to send group message' });
       }
@@ -154,7 +160,7 @@ io.on('connection', (socket) => {
       if (!group || typeof targetEmail !== 'string') return;
       io.to(targetEmail).emit('disableGroup', { groupName: group._id.toString() });
     } catch (error) {
-      console.error('Unable to authorize group removal notice:', error);
+      logError('socket.group.removal_notice_failed', error, { requestId, socketId: socket.id });
     }
   });
 
@@ -188,7 +194,7 @@ io.on('connection', (socket) => {
       }
       if (typeof acknowledge === 'function') acknowledge({ success: true });
     } catch (error) {
-      console.error('Unable to deliver direct message:', error);
+      logError('socket.direct.message_failed', error, { requestId, socketId: socket.id });
       if (typeof acknowledge === 'function') acknowledge({ success: false, message: 'Unable to send message' });
     }
   });
@@ -204,7 +210,7 @@ io.on('connection', (socket) => {
         sender: user.emailId
       });
     } catch (error) {
-      console.error('Unable to deliver read receipt:', error);
+      logError('socket.read_receipt.failed', error, { requestId, socketId: socket.id });
     }
   });
 
@@ -231,13 +237,14 @@ io.on('connection', (socket) => {
       if (typeof acknowledge === 'function') acknowledge({ success: false });
       socket.disconnect(true);
     } catch (error) {
-      console.error('Unable to complete socket logout:', error);
+      logError('socket.logout.failed', error, { requestId, socketId: socket.id });
       if (typeof acknowledge === 'function') acknowledge({ success: false });
     }
   });
 
   socket.on('disconnect', async () => {
     clearTimeout(tokenExpiryTimer);
+    log('info', 'socket.disconnected', { requestId, socketId: socket.id });
 
     try {
       const result = await User.findOneAndUpdate(
@@ -252,7 +259,7 @@ io.on('connection', (socket) => {
         io.emit('currStatus', { userId: user.emailId, status: 'offline' });
       }
     } catch (error) {
-      console.error('Unable to clear socket presence:', error);
+      logError('socket.presence.clear_failed', error, { requestId, socketId: socket.id });
     }
   });
 });
@@ -263,5 +270,24 @@ dbConnect();
 // Start the server
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+  log('info', 'server.started', { port: PORT });
+});
+
+server.on('error', (error) => {
+  logError('server.error', error, { port: PORT });
+});
+
+process.on('uncaughtException', (error) => {
+  logError('process.uncaught_exception', error);
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  logError('process.unhandled_rejection',
+    reason instanceof Error ? reason : new Error(String(reason)));
+  process.exit(1);
+});
+
+process.on('warning', (warning) => {
+  logError('process.warning', warning);
 });

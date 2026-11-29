@@ -1,9 +1,11 @@
 import mongoose from 'mongoose';
+import { log, logError } from '../Util/logger.js';
 
-export const healthCheck = async (_req, res) => {
+export const healthCheck = async (req, res) => {
     try {
         const database = mongoose.connection.db;
         if (!database) {
+            log('warn', 'health.database_unavailable', { requestId: req.requestId });
             return res.status(503).json({
                 status: 'unhealthy',
                 database: 'unavailable'
@@ -16,7 +18,7 @@ export const healthCheck = async (_req, res) => {
             database: 'connected'
         });
     } catch (error) {
-        console.error('Health check failed:', error);
+        logError('health.database_ping_failed', error, { requestId: req.requestId });
         return res.status(503).json({
             status: 'unhealthy',
             database: 'unavailable'

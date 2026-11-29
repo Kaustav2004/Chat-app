@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { apiFetch, logClient } from '../Util/logger';
 
 const AuthPage = ({ setemailId }) => {
   const BACKEND_URL = import.meta.env.VITE_BASE_URL;
@@ -156,7 +157,7 @@ const AuthPage = ({ setemailId }) => {
     const toastId = toast.loading("Signing in...");
     
     try {
-      const response = await fetch(`${BACKEND_URL}/api/v1/logIn`, {
+      const response = await apiFetch(`${BACKEND_URL}/api/v1/logIn`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -190,7 +191,7 @@ const AuthPage = ({ setemailId }) => {
     } catch (err) {
       toast.dismiss(toastId);
       toast.error('Network error. Please try again.');
-      console.error(err);
+      logClient('error', 'auth.login.failed', { error: err });
     }
 
     setLoginData({ email: "", password: "" });
@@ -221,7 +222,7 @@ const AuthPage = ({ setemailId }) => {
     const toastId = toast.loading("Sending verification code...");
     
     try {
-      const response = await fetch(`${BACKEND_URL}/api/v1/otp`, {
+      const response = await apiFetch(`${BACKEND_URL}/api/v1/otp`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -245,7 +246,7 @@ const AuthPage = ({ setemailId }) => {
     } catch (err) {
       toast.dismiss(toastId);
       toast.error('Network error. Please try again.');
-      console.error(err);
+      logClient('error', 'auth.signup_otp.failed', { error: err });
     } finally {
       setIsLoading(false);
     }
@@ -277,7 +278,7 @@ const AuthPage = ({ setemailId }) => {
 
     setIsResendingOtp(true);
     try {
-      const response = await fetch(`${BACKEND_URL}/api/v1/otp`, {
+      const response = await apiFetch(`${BACKEND_URL}/api/v1/otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email }),
@@ -300,7 +301,7 @@ const AuthPage = ({ setemailId }) => {
       toast.error(data.message || 'Unable to resend verification code');
     } catch (requestError) {
       toast.error('Network error. Please try again.');
-      console.error('OTP resend failed:', requestError);
+      logClient('error', 'auth.otp_resend.failed', { error: requestError });
     } finally {
       setIsResendingOtp(false);
     }
@@ -328,7 +329,7 @@ const AuthPage = ({ setemailId }) => {
     const toastId = toast.loading("Creating your account...");
     
     try {
-      const response = await fetch(`${BACKEND_URL}/api/v1/signUp`, {
+      const response = await apiFetch(`${BACKEND_URL}/api/v1/signUp`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -364,7 +365,7 @@ const AuthPage = ({ setemailId }) => {
     } catch (err) {
       toast.dismiss(toastId);
       toast.error('Network error. Please try again.');
-      console.error(err);
+      logClient('error', 'auth.signup.failed', { error: err });
     }
     
     setOtp(["", "", "", ""]);

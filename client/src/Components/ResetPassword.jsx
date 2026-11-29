@@ -7,6 +7,7 @@ import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { useLocation } from "react-router-dom";
 import { useSnackbar } from 'notistack';
 import { Mail, Lock, ArrowLeft, Key, ShieldCheck, X, Check } from 'lucide-react';
+import { apiFetch, logClient } from '../Util/logger';
 
 const ResetPassword = () => {
     const BackendUrl = import.meta.env.VITE_BASE_URL;
@@ -35,7 +36,7 @@ const ResetPassword = () => {
         const toastId = toast.loading("Sending reset link...");
 
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/resetPassword`, {
+            const response = await apiFetch(`${BackendUrl}/api/v1/resetPassword`, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -61,6 +62,7 @@ const ResetPassword = () => {
         } catch (error) {
             toast.dismiss(toastId);
             toast.error(`${error}`);
+            logClient('error', 'password_reset.request.failed', { error });
         } finally {
             setIsLoading(false);
         }
@@ -136,7 +138,7 @@ const ResetPassword = () => {
         const toastId = toast.loading("Resetting password...");
         
         try {
-            const response = await fetch(`${BackendUrl}/api/v1/resetPasswordDB`, {
+            const response = await apiFetch(`${BackendUrl}/api/v1/resetPasswordDB`, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -161,6 +163,7 @@ const ResetPassword = () => {
         } catch (error) {
             toast.dismiss(toastId);
             toast.error(`${error}`);
+            logClient('error', 'password_reset.complete.failed', { error });
         } finally {
             setIsLoading(false);
         }

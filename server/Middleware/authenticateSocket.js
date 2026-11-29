@@ -1,15 +1,26 @@
 import jwt from 'jsonwebtoken';
 import User from '../Models/User.js';
+import { normalizeRequestId } from './requestLogging.js';
+import { log } from '../Util/logger.js';
 
 const authenticateSocket = async (socket, next) => {
+    socket.data.requestId = normalizeRequestId(socket.handshake.auth?.requestId);
     const token = socket.handshake.auth?.token;
     if (typeof token !== 'string' || !token) {
+        log('warn', 'socket.auth.rejected', {
+            requestId: socket.data.requestId,
+            reason: 'missing_token'
+        });
         return next(new Error('Authentication required'));
     }
 
     try {
         const payload = jwt.verify(token, process.env.JWT_SECRET);
         if (!payload || typeof payload !== 'object' || !payload.id || !payload.email || !payload.exp) {
+            log('warn', 'socket.auth.rejected', {
+                requestId: socket.data.requestId,
+                reason: 'invalid_token_payload'
+            });
             return next(new Error('Invalid authentication token'));
         }
 
@@ -17,6 +28,10 @@ const authenticateSocket = async (socket, next) => {
         const tokenVersion = payload.tokenVersion ?? 0;
         if (!user || user.emailId !== payload.email ||
             !Number.isInteger(tokenVersion) || tokenVersion !== (user.tokenVersion ?? 0)) {
+            log('warn', 'socket.auth.rejected', {
+                requestId: socket.data.requestId,
+                reason: 'account_or_token_version_mismatch'
+            });
             return next(new Error('Invalid authentication token'));
         }
 
@@ -28,7 +43,11 @@ const authenticateSocket = async (socket, next) => {
             expiresAt: payload.exp * 1000
         };
         return next();
-    } catch {
+    } catch (error) {
+        log('warn', 'socket.auth.rejected', {
+            requestId: socket.data.requestId,
+            reason: error.name === 'TokenExpiredError' ? 'expired_token' : 'token_verification_failed'
+        });
         return next(new Error('Invalid authentication token'));
     }
 };

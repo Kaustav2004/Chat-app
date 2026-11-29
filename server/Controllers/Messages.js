@@ -12,6 +12,7 @@ import {
 } from '../Services/messageStore.js';
 import { emitToRoom } from '../Realtime.js';
 import { isValidEmail } from '../Util/validation.js';
+import { logError } from '../Util/logger.js';
 
 const directEventPayload = (message, deliveryId) => ({
     messageId: message.messageId,
@@ -38,14 +39,14 @@ const groupEventPayload = (message, groupId) => ({
     groupName: groupId
 });
 
-const handleSendError = (res, error) => {
+const handleSendError = (res, error, requestId) => {
     if (error instanceof IdempotencyConflictError || error instanceof TypeError) {
         return res.status(400).json({ success: false, message: error.message });
     }
     if (error.statusCode) {
         return res.status(error.statusCode).json({ success: false, message: error.message });
     }
-    console.error('Unable to store message:', error);
+    logError('message.store_failed', error, { requestId });
     return res.status(500).json({ success: false, message: 'Unable to send message' });
 };
 
@@ -72,7 +73,7 @@ export const sendDirectMessage = async (req, res) => {
             message: result.message
         });
     } catch (error) {
-        return handleSendError(res, error);
+        return handleSendError(res, error, req.requestId);
     }
 };
 
@@ -93,7 +94,7 @@ export const sendGroupMessage = async (req, res) => {
             message: result.message
         });
     } catch (error) {
-        return handleSendError(res, error);
+        return handleSendError(res, error, req.requestId);
     }
 };
 
@@ -179,7 +180,7 @@ export const getConversationHistory = async (req, res) => {
         if (error instanceof TypeError) {
             return res.status(400).json({ success: false, message: error.message });
         }
-        console.error('Unable to fetch conversation history:', error);
+        logError('message.history_fetch_failed', error, { requestId: req.requestId });
         return res.status(500).json({ success: false, message: 'Unable to fetch conversation history' });
     }
 };

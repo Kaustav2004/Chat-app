@@ -1,3 +1,5 @@
+import { apiFetch } from './logger.js';
+
 const authenticatedFetch = (input, init = {}) => {
     const token = localStorage.getItem('token');
     const headers = new Headers(init.headers);
@@ -6,7 +8,7 @@ const authenticatedFetch = (input, init = {}) => {
         headers.set('Authorization', `Bearer ${token}`);
     }
 
-    return fetch(input, { ...init, headers });
+    return apiFetch(input, { ...init, headers });
 };
 
 export default authenticatedFetch;

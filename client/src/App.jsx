@@ -6,6 +6,7 @@ import UpdateProfile from './Components/UpdateProfile';
 import { getEmailFromToken } from './Util/JwtDecode';
 import toast from 'react-hot-toast';
 import ResetPassword from './Components/ResetPassword';
+import { installGlobalErrorLogging } from './Util/logger';
 
 const App = () => {
   const infoEmail = getEmailFromToken();
@@ -23,6 +24,7 @@ const App = () => {
     const response = getEmailFromToken();
     setemailId(response);
   }, [])
+  useEffect(() => installGlobalErrorLogging(), []);
   
   return (
       

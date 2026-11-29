@@ -6,6 +6,7 @@ import jwt from 'jsonwebtoken';
 import ResetPasswordToken from '../Models/ResetPasswordToken.js';
 import { disconnectUserSockets } from '../Realtime.js';
 import { isValidEmail, isValidPassword } from '../Util/validation.js';
+import { logError } from '../Util/logger.js';
 
 // sendotp
 export const sendOtp = async (req, res) => {
@@ -68,7 +69,7 @@ export const sendOtp = async (req, res) => {
             retryAfterSeconds: 60
         });
     } catch (err) {
-        console.error("OTP request failed:", err);
+        logError('auth.otp_request_failed', err, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: "Unable to send verification email"
@@ -138,7 +139,7 @@ export const signUp = async (req, res) => {
             message: "User created successfully"
         });
     } catch (err) {
-        console.error('Signup failed:', err);
+        logError('auth.signup_failed', err, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: 'Unable to create account'
@@ -207,7 +208,7 @@ export const login = async (req, res) => {
             token
         });
     } catch (err) {
-        console.error('Login failed:', err);
+        logError('auth.login_failed', err, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: 'Unable to log in'
@@ -240,7 +241,7 @@ export const logout = async (req, res) => {
         res.clearCookie('token', { path: '/' });
         return res.status(200).json({ success: true, message: 'Logged out successfully' });
     } catch (error) {
-        console.error('Logout failed:', error);
+        logError('auth.logout_failed', error, { requestId: req.requestId });
         return res.status(500).json({ success: false, message: 'Unable to log out' });
     }
 };
@@ -274,7 +275,7 @@ export const resetPassword = async (req, res) => {
             message: "Reset Link send to your emailId"
         });
     } catch (error) {
-        console.error('Password reset request failed:', error);
+        logError('auth.password_reset_request_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success: false,
             message: "Unable to send password reset email"
@@ -352,7 +353,7 @@ export const resetPasswordDB = async (req,res) => {
                 message: 'Invalid or expired reset token'
             });
         }
-        console.error('Password reset failed:', error);
+        logError('auth.password_reset_failed', error, { requestId: req.requestId });
         return res.status(500).json({
             success:false,
             message:'Unable to reset password'
