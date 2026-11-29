@@ -1893,21 +1893,21 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     
     if(mainPageLoad){
         return (
-            <Box sx={{ display: 'flex' , justifyContent:'center', alignItems:'center'}} className='h-screen'>
+            <Box sx={{ display: 'flex' , justifyContent:'center', alignItems:'center'}} className='connekt-chat-loading h-screen'>
                 <CircularProgress />
             </Box>
         )
     }
 
 return (
-    <Container maxWidth="lg" className="h-screen flex flex-col p-4">
+    <Container maxWidth={false} className="connekt-chat h-screen flex flex-col p-4">
 
-        <div className="flex h-full">
+        <div className="connekt-chat-layout flex h-full">
 
             {/* Left Side Chat List */}
             {(showChatList || !isSmallScreen) && (
-                <div className="w-full min-w-[270px] sm:w-1/4 p-2 bg-white shadow rounded-lg sm:mr-4 min-h-fit">
-                    <div className='flex justify-between items-center ml-2 mr-2'>
+                <div className="connekt-chat-sidebar w-full min-w-[270px] sm:w-1/4 p-2 rounded-lg sm:mr-4 min-h-fit">
+                    <div className='connekt-chat-sidebar-tools flex justify-between items-center ml-2 mr-2'>
                         <Avatar src={myProfilePic.current} onClick={()=>{navigate(`/${emailId}/updateDetails`)}} className='cursor-pointer'/>
 
                         <div className='flex gap-4'>
@@ -2055,7 +2055,7 @@ return (
                             <div
                                 key={index}
                                 onClick={() => currentEmailHandler(email)}
-                                className="font-mono cursor-pointer hover:bg-gray-100 p-2 rounded-lg transition duration-200 relative"
+                                className="connekt-chat-item cursor-pointer p-2 rounded-lg transition duration-200 relative"
                             >
                                 <div className="font-bold font-arima text-lg flex gap-2 items-center">
                                 <Avatar src={chat?.profilePhoto} />
@@ -2082,7 +2082,7 @@ return (
 
             {/* Right Side Chat Area */}
             {!showChatList || !isSmallScreen ? (
-                <div className="w-full sm:w-3/4 p-2 bg-opacity-5 bg-cyan-200 shadow rounded-lg relative">
+                <div className="connekt-chat-main w-full sm:w-3/4 p-2 rounded-lg relative">
                          {profileDetails && (
                             <div className="fixed inset-0 flex items-center justify-center z-50 backdrop-blur-sm bg-black bg-opacity-50 text-center">
                                 <div className="p-4 bg-white rounded-lg shadow-lg text-center">
@@ -2188,7 +2188,7 @@ return (
                     {currEmailID && (
                         <div className="flex flex-col h-full">
                             {/* Chat header with Close Icon for small screens */}
-                            <div className="flex items-center p-4 bg-gray-200 rounded-lg absolute top-0 w-full left-0">
+                            <div className="connekt-chat-header flex items-center p-4 rounded-lg absolute top-0 w-full left-0">
                                 {
                                     chats[currEmailID]?.type==='Group' ? (
                                         <Avatar src={chats[currEmailID]?.profilePhoto} onClick={()=>{handleFetchGroupInfo(currEmailID)}} className='cursor-pointer'/>
@@ -2226,7 +2226,7 @@ return (
                             </div>
 
                             {/* messages display */}
-                            <div className="flex-1 overflow-y-auto p-4 mt-14 bg-sky-50 rounded-md">
+                            <div className="connekt-chat-messages flex-1 overflow-y-auto p-4 mt-14 rounded-md">
                                 {chats[currEmailID]?.messages.length > 0 ? (
                                     chats[currEmailID].messages.map((msg, index) => {
                                         const isUserMessage = msg.side === 'me';
@@ -2234,7 +2234,7 @@ return (
                                         return (
                                             <Box key={index} className={`flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}>
                                                 <Box
-                                                    className={`max-w-[70%] p-2 rounded-lg shadow-md ${isUserMessage ? 'bg-indigo-500 text-white' : 'bg-indigo-50 text-black'}`}
+                                                    className={`connekt-message-bubble max-w-[70%] p-2 rounded-lg ${isUserMessage ? 'connekt-message-own bg-indigo-500 text-white' : 'connekt-message-incoming bg-indigo-50 text-black'}`}
                                                 >   
                                                     {
                                                         msg?.sender &&
@@ -2337,7 +2337,7 @@ return (
 
                             </div>
 
-                            <form onSubmit={chats[currEmailID]?.type==='Group'? sendGroupMessage : sendHandler} className="flex p-2 relative border-2 rounded-md">
+                            <form onSubmit={chats[currEmailID]?.type==='Group'? sendGroupMessage : sendHandler} className="connekt-chat-composer flex p-2 relative rounded-md">
 
                                 {/* Emoji Picker Trigger Icon */}
                                 <button 

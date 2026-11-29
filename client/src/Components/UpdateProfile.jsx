@@ -591,9 +591,9 @@ const UpdateProfile = ({ emailIdCurr }) => {
     }
 `}</style>
 
-            <div className="aup-page">
-                <div className="aup-blob aup-blob-1" />
-                <div className="aup-blob aup-blob-2" />
+            <div className="aup-page connekt-profile">
+                <div className="aup-blob aup-blob-1 connekt-profile-decoration" />
+                <div className="aup-blob aup-blob-2 connekt-profile-decoration" />
 
                 {loading ? (
                     <div className="aup-loading">
