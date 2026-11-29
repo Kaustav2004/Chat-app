@@ -28,6 +28,9 @@ const undeliveredMessageSchema = new mongoose.Schema({
         type:Number,
         required:true
     },
+    clientMessageId:{
+        type:String
+    },
     time:{
         type:String,
         required:true
@@ -41,6 +44,15 @@ const undeliveredMessageSchema = new mongoose.Schema({
         required:true
     }
 })
+
+undeliveredMessageSchema.index(
+    { senderId: 1, messageStoreId: 1, clientMessageId: 1 },
+    {
+        unique: true,
+        partialFilterExpression: { clientMessageId: { $type: 'string' } },
+        name: 'unique_direct_delivery_per_conversation_message'
+    }
+);
 
 const UndeliverdMessage=mongoose.model("UndeliverdMessage",undeliveredMessageSchema);
 export default UndeliverdMessage;

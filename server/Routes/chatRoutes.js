@@ -1,5 +1,6 @@
 import express from 'express';
 import { acknowledgeUndeliveredMessages, addMember, backUpChat, checkGroupName, checkUser, createGroup, deleteAccount, deleteGroup, fetchGroupInfo, fetchGroupMessages, fetchStatus, getMyOfflineMessages, getUndeliveredMessages, groupMessageStore, imageUpload, makeAdmin, removeAdmin, removeMember, undeliveredMessageStore, updateName, updatePassword, uploadFile, uploadMiddleware } from '../Controllers/Chat.js';
+import { getConversationHistory, sendDirectMessage, sendGroupMessage } from '../Controllers/Messages.js';
 import requireAuth from '../Middleware/requireAuth.js';
 
 const router = express.Router();
@@ -27,6 +28,9 @@ router.post("/ackUndeliveredMessages",acknowledgeUndeliveredMessages);
 router.post("/getMyOfflineMessages",getMyOfflineMessages);
 router.post("/groupMessageStore",groupMessageStore);
 router.post("/fetchGroupMessages", fetchGroupMessages);
+router.post('/messages/direct/send', sendDirectMessage);
+router.post('/messages/group/send', sendGroupMessage);
+router.post('/messages/history', getConversationHistory);
 router.post("/backUpChat", backUpChat);
 
 export default router;

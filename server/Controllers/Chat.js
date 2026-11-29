@@ -11,8 +11,10 @@ import bcrypt from 'bcryptjs';
 import ResetPasswordToken from '../Models/ResetPasswordToken.js';
 import { randomUUID } from 'node:crypto';
 import { fileTypeFromFile } from 'file-type';
-import { disconnectUserSockets } from '../Realtime.js';
+import { disconnectUserSockets, emitToRoom, removeUserFromRoom } from '../Realtime.js';
 import { isValidPassword } from '../Util/validation.js';
+import { persistDirectMessage, persistGroupMessage } from '../Services/messageStore.js';
+import Message from '../Models/Message.js';
 
 const uploadDir = path.join(process.cwd(), 'uploads');
 if (!fs.existsSync(uploadDir)) {
@@ -55,7 +57,8 @@ const deleteImage = async (filename) => {
 export const checkUser = async (req, res) => {
     try {
         const {emailId} = req.body;
-        const response = await User.findOne({emailId:emailId}).populate("groups");
+        const response = await User.findOne({emailId:emailId})
+            .populate({ path: 'groups', select: 'groupName members admins groupProfilePic' });
         if(response){
             response.password=undefined;
             const userData = response.toObject();
@@ -73,6 +76,11 @@ export const checkUser = async (req, res) => {
                     emailId: userData.emailId,
                     currStatus: userData.currStatus
                 };
+            if (emailId === req.auth.emailId && responseData.chats) {
+                for (const chat of Object.values(responseData.chats)) {
+                    if (chat && typeof chat === 'object') chat.messages = [];
+                }
+            }
             return res.status(200).json({
                 success:true,
                 response:responseData,
@@ -564,12 +572,34 @@ export const removeMember = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Promote another admin before leaving this group' });
         }
 
+        const memberUser = await User.findOne({ emailId: member }).select('_id');
+        if (!memberUser) {
+            return res.status(404).json({ success: false, message: 'User not found' });
+        }
+
+        const messageResult = await persistGroupMessage({
+            sender: req.auth,
+            groupId,
+            payload: {
+                messageId: randomUUID(),
+                message: member === req.auth.emailId
+                    ? `${member} left the group`
+                    : `${member} removed by ${req.auth.emailId}`,
+                time: new Date().toISOString(),
+                type: 'AlertMessage'
+            }
+        });
+
         // Remove member from the group
         const updatedGroup = await Group.findByIdAndUpdate(
             groupId,
             { $pull: { members: member, admins: member } },
             { new: true }
         );
+        if (!updatedGroup) {
+            await Message.deleteOne({ _id: messageResult.message._id });
+            return res.status(404).json({ success: false, message: 'Group not found' });
+        }
 
 
         // Convert groupId to ObjectId for user update
@@ -589,7 +619,19 @@ export const removeMember = async (req, res) => {
             });
         }
 
-        console.log("Updated User:", updatedUser);
+        const roomId = updatedGroup._id.toString();
+        removeUserFromRoom(member, roomId, 'disableGroup', { groupName: roomId });
+        emitToRoom(roomId, 'receiveGroupMessage', {
+            messageId: messageResult.message.messageId,
+            sender: req.auth.emailId,
+            senderEmail: req.auth.emailId,
+            message: messageResult.message.message,
+            time: messageResult.message.time,
+            createdAt: messageResult.message.createdAt,
+            fullName: messageResult.message.senderName,
+            type: messageResult.message.type,
+            groupName: roomId
+        });
 
         // Send a success response
         return res.status(200).json({
@@ -664,9 +706,9 @@ export const deleteGroup = async (req,res) => {
 
 export const undeliveredMessageStore = async (req,res) => {
     const {receiverIds, message, messageId, time, type, isSeen, messageStoreId} = req.body;
-    const senderId = req.auth.emailId;
 
-    if (!Array.isArray(receiverIds) || receiverIds.length === 0 || message == null || !messageId || !time || !type || !messageStoreId) {
+    if (!Array.isArray(receiverIds) || receiverIds.length !== 1 || message == null ||
+        !messageId || !time || !type || !messageStoreId || receiverIds[0] !== messageStoreId) {
         return res.status(400).json({
           success: false,
           message: "Missing required fields",
@@ -674,36 +716,29 @@ export const undeliveredMessageStore = async (req,res) => {
     }
 
     try {
-        const sender = await User.findById(req.auth.userId).select('fullName');
-        if (!sender) {
-            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
-        }
-        if (message === '' || (Array.isArray(message) && message.length === 0)) {
-            return res.status(400).json({ success: false, message: 'Message content is required' });
-        }
-        const undeliveredMessage = await UndeliverdMessage.create({
-            senderId,
-            fullName: sender.fullName,
-            receiverIds,
-            message,
-            messageId,
-            time,
-            type,
-            isSeen,
-            messageStoreId
-        })
-        
+        const result = await persistDirectMessage({
+            sender: req.auth,
+            recipientEmail: receiverIds[0],
+            payload: { messageId, message, time, type }
+        });
         return res.status(200).json({
             success:true,
-            message:"Stored in DB",
-            response:undeliveredMessage
+            message:"Stored in message history",
+            response:result.message,
+            deliveryId:result.deliveryId
         })
 
     } catch (error) {
-        console.log(error);
+        console.error('Unable to store undelivered message:', error);
+        if (error instanceof TypeError || error.name === 'IdempotencyConflictError') {
+            return res.status(400).json({ success: false, message: error.message });
+        }
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
         return res.status(500).json({
             success:false,
-            message:"Problem in store in DB"
+            message:"Problem storing message"
         })
     }
 }
@@ -744,10 +779,25 @@ export const acknowledgeUndeliveredMessages = async (req,res) => {
 
     try {
         const ids = messageIds.map((id) => new mongoose.Types.ObjectId(id));
+        const deliveries = await UndeliverdMessage.find({
+            _id: { $in: ids },
+            receiverIds: receiverId
+        }).select('senderId clientMessageId').lean();
         await UndeliverdMessage.updateMany(
             { _id: { $in: ids }, receiverIds: receiverId },
             { $pull: { receiverIds: receiverId } }
         );
+        await Promise.all(deliveries.filter((delivery) => delivery.clientMessageId).map((delivery) =>
+            Message.updateOne(
+                {
+                    conversationType: 'direct',
+                    senderId: delivery.senderId,
+                    messageId: delivery.clientMessageId,
+                    recipientId: receiverId
+                },
+                { $set: { deliveredAt: new Date() } }
+            )
+        ));
 
         return res.status(200).json({ success: true });
     } catch (error) {
@@ -790,46 +840,35 @@ export const getMyOfflineMessages = async (req,res) => {
 export const groupMessageStore = async (req,res) => {
     const {message, groupId} = req.body;
     try {
-        const group = await Group.findById(groupId);
-        if (!group) {
-            return res.status(404).json({ success: false, message: 'Group not found' });
-        }
-        if (!group.members.includes(req.auth.emailId)) {
-            return res.status(403).json({ success: false, message: 'You are not a member of this group' });
-        }
-        const sender = await User.findById(req.auth.userId).select('fullName');
-        if (!sender) {
-            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
-        }
         if (!message || (Array.isArray(message) && message.length === 0)) {
             return res.status(400).json({ success: false, message: 'Message content is required' });
         }
-        const messages = (Array.isArray(message) ? message : [message]).map((item) => ({
-            ...item,
-            sender: sender.fullName,
-            senderEmail: req.auth.emailId
-        }));
-        const addMessage = await Group.findByIdAndUpdate(groupId,
-            {
-                $push:{messages: { $each: messages }}
-            }
-        )
-        
-        if(addMessage){
-            return res.status(200).json({
-                success:true,
-                message:"Message added successfully"
-            })
+        const messages = Array.isArray(message) ? message : [message];
+        const results = [];
+        for (const item of messages) {
+            results.push(await persistGroupMessage({
+                sender: req.auth,
+                groupId,
+                payload: item
+            }));
         }
-        return res.status(404).json({
-            success:false,
-            message:"Group not found"
-        })
+        return res.status(200).json({
+            success:true,
+            message:"Message added successfully",
+            createdCount:results.filter((result) => result.created).length
+        });
 
     } catch (error) {
+        console.error('Unable to store group message:', error);
+        if (error instanceof TypeError || error.name === 'IdempotencyConflictError') {
+            return res.status(400).json({ success: false, message: error.message });
+        }
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
         return res.status(500).json({
             success:false,
-            message:error.message
+            message:'Unable to store group message'
         })
     }
 }

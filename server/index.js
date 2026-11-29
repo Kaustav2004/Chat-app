@@ -8,9 +8,9 @@ import chatRoutes from './Routes/chatRoutes.js';
 import dotenv from 'dotenv';
 import User from './Models/User.js';
 import Group from './Models/Group.js';
-import UndeliverdMessage from './Models/UndeliveredMessage.js';
 import authenticateSocket from './Middleware/authenticateSocket.js';
 import { registerSocketServer } from './Realtime.js';
+import { persistDirectMessage, persistGroupMessage } from './Services/messageStore.js';
 
 dotenv.config();
 
@@ -114,23 +114,30 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('sendGroupMessage', async ({ messageId, groupName, message, time, type } = {}) => {
-    if (!messageId || typeof message !== 'string' || !message || typeof groupName !== 'string') return;
-
+  socket.on('sendGroupMessage', async ({ messageId, groupName, message, time, type } = {}, acknowledge) => {
     try {
-      const group = await Group.findOne({ _id: groupName, members: user.emailId }).select('_id');
-      if (!group) return;
-      socket.to(group._id.toString()).emit('receiveGroupMessage', {
-        messageId,
-        sender: user.emailId,
-        message,
-        groupName: group._id.toString(),
-        time,
-        fullName: user.fullName,
-        type
+      const result = await persistGroupMessage({
+        sender: user,
+        groupId: groupName,
+        payload: { messageId, message, time, type }
       });
+      io.to(result.groupId).emit('receiveGroupMessage', {
+        messageId: result.message.messageId,
+        sender: user.emailId,
+        senderEmail: user.emailId,
+        message: result.message.message,
+        groupName: result.groupId,
+        time: result.message.time,
+        createdAt: result.message.createdAt,
+        fullName: user.fullName,
+        type: result.message.type
+      });
+      if (typeof acknowledge === 'function') acknowledge({ success: true });
     } catch (error) {
       console.error('Unable to authorize group message:', error);
+      if (typeof acknowledge === 'function') {
+        acknowledge({ success: false, message: error.message || 'Unable to send group message' });
+      }
     }
   });
 
@@ -157,34 +164,26 @@ io.on('connection', (socket) => {
     }
 
     try {
-      const recipient = await User.findOne({ emailId: receiver }).select('emailId');
-      if (!recipient) {
-        if (typeof acknowledge === 'function') acknowledge({ success: false, message: 'Recipient not found' });
-        return;
+      const result = await persistDirectMessage({
+        sender: user,
+        recipientEmail: receiver,
+        payload: { messageId, message, time, type }
+      });
+
+      if (result.pending) {
+        io.to(result.recipientId).emit('receiveMessage', {
+          messageId: result.message.messageId,
+          sender: user.emailId,
+          senderEmail: user.emailId,
+          message: result.message.message,
+          time: result.message.time,
+          type: result.message.type,
+          fullName: user.fullName,
+          isSeen: result.message.isSeen,
+          createdAt: result.message.createdAt,
+          deliveryId: result.deliveryId
+        });
       }
-
-      const queuedMessage = await UndeliverdMessage.create({
-        senderId: user.emailId,
-        fullName: user.fullName,
-        receiverIds: [recipient.emailId],
-        messageStoreId: recipient.emailId,
-        message,
-        messageId,
-        time,
-        type,
-        isSeen: false
-      });
-
-      io.to(recipient.emailId).emit('receiveMessage', {
-        messageId,
-        deliveryId: queuedMessage._id.toString(),
-        sender: user.emailId,
-        message,
-        time,
-        type,
-        fullName: user.fullName,
-        isSeen: false
-      });
       if (typeof acknowledge === 'function') acknowledge({ success: true });
     } catch (error) {
       console.error('Unable to deliver direct message:', error);

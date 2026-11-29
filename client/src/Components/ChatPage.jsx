@@ -1,4 +1,4 @@
-import React, { useEffect, useState,useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useState,useRef } from 'react';
 import { io } from 'socket.io-client';
 import { Avatar, Box, Button, Container, TextField, Typography, IconButton,InputAdornment,Tooltip,List,ListItem,ListItemText,Backdrop,CircularProgress } from '@mui/material';
 import toast from 'react-hot-toast';
@@ -27,13 +27,54 @@ import BackupIcon from '@mui/icons-material/Backup';
 import PublishIcon from '@mui/icons-material/Publish';
 import authenticatedFetch from '../Util/authenticatedFetch';
 
+const createMessageId = () => globalThis.crypto.randomUUID();
+
+const getChatSummaries = (emailId) => {
+    try {
+        const savedChats = JSON.parse(localStorage.getItem(emailId) || '{}');
+        return Object.fromEntries(Object.entries(savedChats || {}).map(([chatId, chat]) => [
+            chatId,
+            {
+                ...chat,
+                messages: [],
+                messageIds: new Set()
+            }
+        ]));
+    } catch (error) {
+        console.error('Unable to load cached chat summaries:', error);
+        return {};
+    }
+};
+
+const messageTimestamp = (message) => {
+    const timestamp = Date.parse(message.createdAt || message.time || '');
+    return Number.isNaN(timestamp) ? 0 : timestamp;
+};
+
+const mergeMessages = (...messageLists) => {
+    const uniqueMessages = new Map();
+    messageLists.flat().forEach((message) => {
+        if (message?.messageId !== undefined && message?.messageId !== null) {
+            uniqueMessages.set(String(message.messageId), message);
+        }
+    });
+    return [...uniqueMessages.values()].sort((first, second) =>
+        messageTimestamp(first) - messageTimestamp(second)
+    );
+};
+
 const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const { emailId } = useParams();
     const BackendUrl = import.meta.env.VITE_BASE_URL;
     const navigate = useNavigate();
     const messagesEndRef = useRef(null);
+    const messageListRef = useRef(null);
+    const historyRequestRef = useRef(new Set());
+    const historyLoadedRef = useRef(new Set());
+    const preserveScrollRef = useRef(null);
+    const suppressAutoScrollRef = useRef(false);
     const logoutHandledRef = useRef(false);
-    const localStorageChats = JSON.parse(localStorage.getItem(emailId));
+    const localStorageChats = getChatSummaries(emailId);
     const myFullName = useRef('');
     const myProfilePic = useRef('');
     const sentMessageIds = useRef(new Set());
@@ -42,6 +83,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [receiverEmailID, setReceiverEmailID] = useState('');
     const [message, setMessage] = useState('');
     const [chats, setChats] = useState(localStorageChats);
+    const [historyPagination, setHistoryPagination] = useState({});
+    const [historyLoading, setHistoryLoading] = useState({});
     const [currEmailID, setCurrEmailID] = useState('');
     const [mainPageLoad, setmainPageLoad] = useState(false);
     const [openGroupForm, setopenGroupForm] = useState(false);
@@ -129,8 +172,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 const data = await response.json();
 
                 setChats((prevChats) => ({
-                    ...(data.response.chats || {}),
-                    ...(prevChats || {})
+                    ...(prevChats || {}),
+                    ...(data.response.chats || {})
                 }));
                 // Update profile info
                 myFullName.current = data.response.fullName;
@@ -261,7 +304,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
                 const messages = data.response || [];
                 messages.forEach((msg) => {
-                    receiveMessageIds.current.add(msg.messageId);
+                    const messageId = msg.clientMessageId || String(msg.messageId);
+                    receiveMessageIds.current.add(messageId);
                     setChats((prevChats) => {
                         const updatedChats = { ...prevChats };
                         if (!updatedChats[msg.senderId]) {
@@ -270,20 +314,21 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         updatedChats[msg.senderId].messages ||= [];
 
                         const messageExists = updatedChats[msg.senderId].messages.some(
-                            (existingMessage) => existingMessage.messageId === msg.messageId
+                            (existingMessage) => String(existingMessage.messageId) === messageId
                         );
 
                         if (!messageExists) {
                             updatedChats[msg.senderId].fullName = msg.fullName;
                             updatedChats[msg.senderId].unreadMessages = (updatedChats[msg.senderId].unreadMessages || 0) + 1;
                             updatedChats[msg.senderId].messages.push({
-                                messageId: msg.messageId,
+                                messageId,
                                 sender: msg.fullName,
                                 senderEmail: msg.senderId,
                                 message: msg.message,
                                 time: msg.time,
                                 type: msg.type,
-                                isSeen: false
+                                isSeen: false,
+                                createdAt: msg.createdAt
                             });
                             updatedChats[msg.senderId].lastMessage = {
                                 message: msg.message,
@@ -375,43 +420,61 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         };
     }, []);
     
-    useEffect(() => {
-        if(Object.keys(allRooms).length>1){
-            
-            Object.keys(allRooms).map( async (room) => {
-                if(chats[allRooms[room]] && chats[allRooms[room]]?.type==='Group'){
-                    const response = await authenticatedFetch(`${BackendUrl}/api/v1/fetchGroupMessages`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ groupId:allRooms[room]})
-                    });
-        
-                    const data = await response.json();
-        
-                    if(data.success){
-                        setChats((prevChats)=>{
-                            const updatedChats = {...prevChats};
-
-                            updatedChats[allRooms[room]].messages = [
-                                ...data.messages.flat()  // Flatten the nested arrays
-                            ];
-
-                            const lastMessage = data.messages.flat().slice(-1)[0]; // Get the last message
-                            updatedChats[allRooms[room]].lastMessage = lastMessage;
-
-                            return updatedChats;
-                        })
-                    }
-                }
-                
-            })
-        }
-       
-    }, [allRooms])
-    
     const toggleFullscreen = (fileUrl) => {
         setFullscreenFileUrl(fileUrl);
         setIsFullscreen(!isFullscreen);
+    };
+
+    const deliverDirectMessage = async (payload) => {
+        if (socket?.connected) {
+            try {
+                const result = await socket.timeout(10000).emitWithAck('sendMessage', payload);
+                if (result?.success) return true;
+                throw new Error(result?.message || 'Message could not be sent');
+            } catch (socketError) {
+                console.warn('Socket send did not confirm; retrying with the same message ID:', socketError);
+            }
+        }
+
+        const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/direct/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || 'Message could not be sent');
+        }
+        return true;
+    };
+
+    const deliverGroupMessage = async (payload) => {
+        if (socket?.connected) {
+            try {
+                const result = await socket.timeout(10000).emitWithAck('sendGroupMessage', payload);
+                if (result?.success) return true;
+                throw new Error(result?.message || 'Group message could not be sent');
+            } catch (socketError) {
+                console.warn('Socket send did not confirm; retrying with the same message ID:', socketError);
+            }
+        }
+
+        const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/group/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                groupId: payload.groupName,
+                messageId: payload.messageId,
+                message: payload.message,
+                time: payload.time,
+                type: payload.type
+            })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || 'Group message could not be sent');
+        }
+        return true;
     };
 
     const sendHandler = async (e) => {
@@ -419,53 +482,21 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
         if(message==='' || !currEmailID) return;
         
-        const messageId = Date.now();
+        const messageId = createMessageId();
         const timestamp = Date().split("GMT")[0].trim();
 
         if (!sentMessageIds.current.has(messageId)) {
-            // Add the message ID to the Set
             sentMessageIds.current.add(messageId);
-
-            let sendSucceeded = false;
-            if (socket?.connected) {
-                try {
-                    const result = await socket.timeout(10000).emitWithAck('sendMessage', {
-                        messageId,
-                        receiver: currEmailID,
-                        message,
-                        time: timestamp,
-                        type: 'text'
-                    });
-                    sendSucceeded = result.success;
-                    if (!sendSucceeded) toast.error(result.message || 'Message could not be sent');
-                } catch (error) {
-                    toast.error('Message could not be sent. Please try again.');
-                }
-            } else {
-                try {
-                    const response = await authenticatedFetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            receiverIds: [currEmailID],
-                            message: message,
-                            messageId:messageId,
-                            time: timestamp,
-                            type:'text',
-                            isSeen:false,
-                            messageStoreId:currEmailID
-                        }),
-                    });
-                    const data = await response.json();
-
-                    sendSucceeded = response.ok && data.success;
-                    if (!sendSucceeded) toast.error(data.message || 'Message could not be saved');
-                } catch (error) {
-                    toast.error('Message could not be saved. Please try again.');
-                }
-            }
-
-            if (!sendSucceeded) {
+            try {
+                await deliverDirectMessage({
+                    messageId,
+                    receiver: currEmailID,
+                    message,
+                    time: timestamp,
+                    type: 'text'
+                });
+            } catch (error) {
+                toast.error(error.message || 'Message could not be sent. Please try again.');
                 sentMessageIds.current.delete(messageId);
                 return;
             }
@@ -476,10 +507,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 if (!updatedChats[currEmailID]) {
                     updatedChats[currEmailID] = { messages: [], lastMessage: {},unreadMessages:0, status:'' };
                 }
+                updatedChats[currEmailID].messages ||= [];
 
-                // check again
                 const messageExists = updatedChats[currEmailID].messages.some(
-                    msg => msg.messageId === messageId
+                    (msg) => String(msg.messageId) === messageId
                 );
 
                 if(!messageExists){
@@ -508,31 +539,35 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const sendGroupMessage = async (e) => {
         e.preventDefault();
-        const messageId = Date.now();
+        const messageId = createMessageId();
         const timestamp = Date().split("GMT")[0].trim();
         if (message !== '' && currEmailID) {
             if (!sentMessageIds.current.has(messageId)) {
-                // Add the message ID to the Set
                 sentMessageIds.current.add(messageId);
-
-                socket.emit('sendGroupMessage', {
-                    messageId: messageId,
-                    groupName:currEmailID,
-                    sender: emailId,
-                    message: message,
-                    time: timestamp,
-                    fullName:myFullName.current,
-                    type:'Normal Message'
-                });
+                try {
+                    await deliverGroupMessage({
+                        messageId,
+                        groupName: currEmailID,
+                        message,
+                        time: timestamp,
+                        type: 'Normal Message'
+                    });
+                } catch (error) {
+                    toast.error(error.message || 'Group message could not be sent');
+                    sentMessageIds.current.delete(messageId);
+                    return;
+                }
 
                 setChats((prevChats) => {
                     const updatedChats = { ...prevChats };
                     if (!updatedChats[currEmailID]) {
                         updatedChats[currEmailID] = { messages: [], lastMessage: {}, messageIds: new Set([]) };
                     }
-
-                    // check again -- O(1)
-                    const messageExists = updatedChats[currEmailID]?.messageIds.has(messageId);
+                    updatedChats[currEmailID].messages ||= [];
+                    updatedChats[currEmailID].messageIds ||= new Set();
+                    const messageExists = updatedChats[currEmailID].messages.some(
+                        (item) => String(item.messageId) === messageId
+                    );
 
                     if(!messageExists){
                         updatedChats[currEmailID].messageIds.add(messageId);
@@ -553,28 +588,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     setMessage('');
                     return updatedChats;
                 });
-
-                // make message object
-                const messageObject = [{
-                    messageId: messageId,
-                    sender:myFullName.current,
-                    senderEmail: emailId,
-                    message: message,
-                    time: timestamp,
-                    type:'Normal Message'
-                }]
-
-                // add to db also
-                try {
-                    await authenticatedFetch(`${BackendUrl}/api/v1/groupMessageStore`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ groupId:currEmailID, message: messageObject })
-                    });
-
-                } catch (error) {
-                    console.log(error);
-                }
             }
         }
     };
@@ -669,6 +682,92 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         }
     };
 
+    const loadConversationHistory = async (conversationId, before = null) => {
+        if (!conversationId) return;
+        const requestKey = `${conversationId}:${before || 'latest'}`;
+        if (historyRequestRef.current.has(requestKey)) return;
+        historyRequestRef.current.add(requestKey);
+        setHistoryLoading((previous) => ({ ...previous, [conversationId]: true }));
+
+        try {
+            const conversationType = chats[conversationId]?.type === 'Group' ? 'group' : 'direct';
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/history`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ conversationType, conversationId, before, limit: 30 })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Unable to load message history');
+            }
+
+            const page = (data.messages || []).map((storedMessage) => ({
+                messageId: storedMessage.messageId,
+                side: storedMessage.senderId === emailId ? 'me' : undefined,
+                sender: storedMessage.senderId === emailId ? undefined : storedMessage.senderName,
+                senderEmail: storedMessage.senderId,
+                message: storedMessage.message,
+                time: storedMessage.time,
+                type: storedMessage.type,
+                isSeen: storedMessage.isSeen,
+                createdAt: storedMessage.createdAt
+            }));
+
+            setChats((previousChats) => {
+                const currentChat = previousChats[conversationId] || {
+                    messages: [],
+                    lastMessage: {},
+                    unreadMessages: 0
+                };
+                const messages = before
+                    ? mergeMessages(page, currentChat.messages || [])
+                    : mergeMessages(currentChat.messages || [], page);
+                const latestMessage = messages[messages.length - 1];
+                return {
+                    ...previousChats,
+                    [conversationId]: {
+                        ...currentChat,
+                        messages,
+                        lastMessage: latestMessage
+                            ? { message: latestMessage.message, time: latestMessage.time }
+                            : currentChat.lastMessage
+                    }
+                };
+            });
+            setHistoryPagination((previous) => ({
+                ...previous,
+                [conversationId]: {
+                    hasMore: Boolean(data.hasMore),
+                    cursor: data.nextCursor || null
+                }
+            }));
+            if (!before) historyLoadedRef.current.add(conversationId);
+        } catch (error) {
+            console.error('Unable to load conversation history:', error);
+            toast.error(error.message || 'Unable to load message history');
+        } finally {
+            historyRequestRef.current.delete(requestKey);
+            setHistoryLoading((previous) => ({ ...previous, [conversationId]: false }));
+        }
+    };
+
+    useEffect(() => {
+        if (currEmailID && chats[currEmailID] && !historyLoadedRef.current.has(currEmailID)) {
+            loadConversationHistory(currEmailID);
+        }
+    }, [currEmailID, chats]);
+
+    const loadOlderMessages = () => {
+        const pagination = historyPagination[currEmailID];
+        if (!pagination?.hasMore || !pagination.cursor || historyLoading[currEmailID]) return;
+
+        const messageList = messageListRef.current;
+        preserveScrollRef.current = messageList
+            ? { height: messageList.scrollHeight, top: messageList.scrollTop }
+            : null;
+        loadConversationHistory(currEmailID, pagination.cursor);
+    };
+
     const handleCloseGroupForm = () => {
         setopenGroupForm(false);
     };
@@ -677,9 +776,20 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         setnewMember(e.target.value);
     }
 
-    // Scroll to the bottom whenever the messages change
+    useLayoutEffect(() => {
+        const scrollPosition = preserveScrollRef.current;
+        if (!scrollPosition || !messageListRef.current) return;
+        const messageList = messageListRef.current;
+        messageList.scrollTop = scrollPosition.top + (messageList.scrollHeight - scrollPosition.height);
+        preserveScrollRef.current = null;
+        suppressAutoScrollRef.current = true;
+    }, [currEmailID, chats[currEmailID]?.messages]);
+
     useEffect(() => {
-        // Ensure that currEmailID and the corresponding messages are available
+        if (suppressAutoScrollRef.current) {
+            suppressAutoScrollRef.current = false;
+            return;
+        }
         if (currEmailID && chats && chats[currEmailID] && chats[currEmailID].messages && messagesEndRef.current) {
             messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
         }
@@ -1096,13 +1206,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     if(data.success){
                         const timestamp = Date().split("GMT")[0].trim();
 
-                        socket.emit('sendGroupMessage', {
-                            groupName:currEmailID,
-                            sender: emailId,
+                        await deliverGroupMessage({
+                            messageId: createMessageId(),
+                            groupName: currEmailID,
                             message: `${newMember} added by ${emailId}`,
                             time: timestamp,
-                            fullName:myFullName.current,
-                            type:'AlertMessage'
+                            type: 'AlertMessage'
                         });
                         toast.success(`${data.message}`);
                     }
@@ -1167,19 +1276,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     const data = await response.json();
                     
                     if(data.success){
-                        const timestamp = Date().split("GMT")[0].trim();
-                        socket.emit('sendGroupMessage', {
-                            groupName:currEmailID,
-                            sender: emailId,
-                            message: `${newMember} removed by ${emailId}`,
-                            time: timestamp,
-                            fullName:myFullName.current,
-                            type:'AlertMessage'
-                        });
-                        socket.emit('disableUser',{
-                            groupName:currEmailID,
-                            user:newMember
-                        })
                         toast.success(`${data.message}`);
                     }
                     else{
@@ -1241,16 +1337,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     const data = await response.json();
                     
                     if(data.success){
-                        const timestamp = Date().split("GMT")[0].trim();
-                        socket.emit('sendGroupMessage', {
-                            groupName:currEmailID,
-                            sender: emailId,
-                            message: `${emailId} left the group`,
-                            time: timestamp,
-                            fullName:myFullName.current,
-                            type:'AlertMessage'
-                        });
-
                         toast.success(`${data.message}`);
                     }
                     else{
@@ -1398,53 +1484,21 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     return;
                 }
 
-                const messageId = Date.now();
+                const messageId = createMessageId();
                 const timestamp = Date().split("GMT")[0].trim();
         
                 if (!sentMessageIds.current.has(messageId)) {
-                    // Add the message ID to the Set
                     sentMessageIds.current.add(messageId);
-        
-                    let sendSucceeded = false;
-                    if (socket?.connected) {
-                        try {
-                            const result = await socket.timeout(10000).emitWithAck('sendMessage', {
-                                messageId,
-                                receiver: currEmailID,
-                                message: data.url,
-                                time: timestamp,
-                                type: 'file'
-                            });
-                            sendSucceeded = result.success;
-                            if (!sendSucceeded) toast.error(result.message || 'File could not be sent');
-                        } catch (error) {
-                            toast.error('File could not be sent. Please try again.');
-                        }
-                    } else {
-                        try {
-                            const response1 = await authenticatedFetch(`${BackendUrl}/api/v1/storeUndeliveredMessage`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ 
-                                    receiverIds: [currEmailID],
-                                    message: data.url,
-                                    type: 'file',
-                                    messageId:messageId,
-                                    time: timestamp,
-                                    isSeen:false,
-                                    messageStoreId:currEmailID
-                                }),
-                            });
-                            const data1 = await response1.json();
-        
-                            sendSucceeded = response1.ok && data1.success;
-                            if (!sendSucceeded) toast.error(data1.message || 'File could not be saved');
-                        } catch (error) {
-                            toast.error('File could not be saved. Please try again.');
-                        }
-                    }
-
-                    if (!sendSucceeded) {
+                    try {
+                        await deliverDirectMessage({
+                            messageId,
+                            receiver: currEmailID,
+                            message: data.url,
+                            time: timestamp,
+                            type: 'file'
+                        });
+                    } catch (error) {
+                        toast.error(error.message || 'File could not be sent');
                         sentMessageIds.current.delete(messageId);
                         return;
                     }
@@ -1456,9 +1510,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                             updatedChats[currEmailID] = { messages: [], lastMessage: {},unreadMessages:0, status:'' };
                         }
         
-                        // check again
                         const messageExists = updatedChats[currEmailID].messages.some(
-                            msg => msg.messageId === messageId
+                            (msg) => String(msg.messageId) === messageId
                         );
         
                         if(!messageExists){
@@ -1466,6 +1519,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 side: 'me',
                                 type: 'file',
                                 messageId: messageId,
+                                createdAt: new Date().toISOString(),
                                 message:  data.url,
                                 time: timestamp,
                                 isSeen: false
@@ -1525,33 +1579,35 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     return;
                 }
 
-                const messageId = Date.now();
+                const messageId = createMessageId();
                 const timestamp = Date().split("GMT")[0].trim();
 
                 if (!sentMessageIds.current.has(messageId)) {
-                    // Add the message ID to the Set
                     sentMessageIds.current.add(messageId);
-                    
-                    // emit message
-                    socket.emit('sendGroupMessage', {
-                        messageId: messageId,
-                        groupName:currEmailID,
-                        sender: emailId,
-                        message: data.url,
-                        time: timestamp,
-                        fullName:myFullName.current,
-                        type:'file'
-                    });
+                    try {
+                        await deliverGroupMessage({
+                            messageId,
+                            groupName: currEmailID,
+                            message: data.url,
+                            time: timestamp,
+                            type: 'file'
+                        });
+                    } catch (error) {
+                        toast.error(error.message || 'File could not be sent');
+                        sentMessageIds.current.delete(messageId);
+                        return;
+                    }
 
-                    // update chat state
                     setChats((prevChats) => {
                         const updatedChats = { ...prevChats };
                         if (!updatedChats[currEmailID]) {
                             updatedChats[currEmailID] = { messages: [], lastMessage: {}, messageIds: new Set([]) };
                         }
-    
-                        // check again -- O(1)
-                        const messageExists = updatedChats[currEmailID]?.messageIds.has(messageId);
+                        updatedChats[currEmailID].messages ||= [];
+                        updatedChats[currEmailID].messageIds ||= new Set();
+                        const messageExists = updatedChats[currEmailID].messages.some(
+                            (item) => String(item.messageId) === messageId
+                        );
     
                         if(!messageExists){
                             updatedChats[currEmailID].messageIds.add(messageId);
@@ -1561,6 +1617,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 time: timestamp,
                                 type:'file',
                                 messageId: messageId,
+                                createdAt: new Date().toISOString(),
                             });
         
                             updatedChats[currEmailID].lastMessage = {
@@ -1573,27 +1630,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         return updatedChats;
                     });
 
-                    // make message object
-                    const messageObject = [{
-                        messageId: messageId,
-                        sender:myFullName.current,
-                        senderEmail: emailId,
-                        message: data.url,
-                        time: timestamp,
-                        type:'file'
-                    }]
-
-                    try {
-                        await authenticatedFetch(`${BackendUrl}/api/v1/groupMessageStore`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ groupId:currEmailID, message: messageObject })
-                        });
-    
-                    } catch (error) {
-                        console.log(error);
-                    }
-        
                 }
 
             } catch (error) {
@@ -1719,36 +1755,40 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     useEffect(() => {
         if (socket) {
             socket.on('receiveMessage', (data) => {
-                if(!receiveMessageIds.current.has(data.messageId)){
-                    receiveMessageIds.current.add(data.messageId);
+                const messageId = String(data.messageId);
+                receiveMessageIds.current.add(messageId);
 
-                    setChats((prevChats) => {
-                        const updatedChats = { ...prevChats };
-                        if (!updatedChats[data.sender]) {
-                            updatedChats[data.sender] = { messages: [], lastMessage: {},profilePhoto:'',unreadMessages:0,in:true};
-                        }
-    
-                        updatedChats[data.sender].fullName = data.fullName;
-    
-                        const numOfUnreadMessage=updatedChats[data.sender].unreadMessages+1;
-                        updatedChats[data.sender].unreadMessages=numOfUnreadMessage;
-                        updatedChats[data.sender].messages.push({
-                            messageId: data.messageId,
-                            message: data.message,
-                            time: data.time,
-                            type:data.type,
-                            isSeen: data.isSeen
-                        });
-    
-                        updatedChats[data.sender].lastMessage = {
-                            message: data.message,
-                            time: data.time
-                        };
-    
-                        return updatedChats;
+                setChats((prevChats) => {
+                    const updatedChats = { ...prevChats };
+                    if (!updatedChats[data.sender]) {
+                        updatedChats[data.sender] = { messages: [], lastMessage: {}, profilePhoto:'', unreadMessages:0, in:true };
+                    }
+                    updatedChats[data.sender].messages ||= [];
+
+                    const messageExists = updatedChats[data.sender].messages.some(
+                        (existingMessage) => String(existingMessage.messageId) === messageId
+                    );
+                    if (messageExists) return updatedChats;
+
+                    updatedChats[data.sender].fullName = data.fullName;
+                    updatedChats[data.sender].unreadMessages = (updatedChats[data.sender].unreadMessages || 0) + 1;
+                    updatedChats[data.sender].messages.push({
+                        messageId,
+                        sender: data.fullName,
+                        senderEmail: data.senderEmail || data.sender,
+                        message: data.message,
+                        time: data.time,
+                        type: data.type,
+                        isSeen: data.isSeen,
+                        createdAt: data.createdAt
                     });
-                    getUserInfo(data.sender);
-                }
+                    updatedChats[data.sender].lastMessage = {
+                        message: data.message,
+                        time: data.time
+                    };
+                    return updatedChats;
+                });
+                getUserInfo(data.sender);
 
                 if (data.deliveryId) {
                     authenticatedFetch(`${BackendUrl}/api/v1/ackUndeliveredMessages`, {
@@ -1797,36 +1837,32 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             })
 
             socket.on('receiveGroupMessage',(data) => {
-                if (!receiveMessageIds.current.has(data.messageId)){
+                const messageId = String(data.messageId);
+                receiveMessageIds.current.add(messageId);
+                setChats((prevChats) => {
+                    const updatedChats = { ...prevChats };
+                    if (!updatedChats[data.groupName]) return updatedChats;
+                    const groupChat = updatedChats[data.groupName];
+                    groupChat.messages ||= [];
+                    const messageExists = groupChat.messages.some(
+                        (existingMessage) => String(existingMessage.messageId) === messageId
+                    );
+                    if (messageExists) return updatedChats;
 
-                    setChats((prevChats) => {
-                        const updatedChats = { ...prevChats };
-
-                        // check again
-                        const messageExists = updatedChats[data.groupName].messageIds.has(data.messageId);
-
-                        if(!messageExists){
-                            updatedChats[data.groupName].messageIds.add(data.messageId);
-                            const numOfUnreadMessage=updatedChats[data.groupName].unreadMessages+1;
-                            updatedChats[data.groupName].unreadMessages=numOfUnreadMessage;
-                            updatedChats[data.groupName].messages.push({
-                                messageId:data.messageId,
-                                sender:data.fullName,
-                                senderEmail:data.sender,
-                                message: data.message,
-                                time: data.time,
-                                type:data.type
-                            });
-        
-                            updatedChats[data.groupName].lastMessage = {
-                                message: data.message,
-                                time: data.time
-                            };
-                        }
-                        
-                        return updatedChats;
+                    groupChat.unreadMessages = (groupChat.unreadMessages || 0) + 1;
+                    groupChat.messages.push({
+                        messageId,
+                        side: data.sender === emailId ? 'me' : undefined,
+                        sender: data.sender === emailId ? undefined : data.fullName,
+                        senderEmail: data.senderEmail || data.sender,
+                        message: data.message,
+                        time: data.time,
+                        type: data.type,
+                        createdAt: data.createdAt
                     });
-                }
+                    groupChat.lastMessage = { message: data.message, time: data.time };
+                    return updatedChats;
+                });
                 
             })
 
@@ -2339,13 +2375,26 @@ return (
                             </div>
 
                             {/* messages display */}
-                            <div className="connekt-chat-messages flex-1 overflow-y-auto p-4 mt-14 rounded-md">
+                            <div ref={messageListRef} className="connekt-chat-messages flex-1 overflow-y-auto p-4 mt-14 rounded-md">
+                                {historyPagination[currEmailID]?.hasMore && (
+                                    <button
+                                        type="button"
+                                        onClick={loadOlderMessages}
+                                        disabled={historyLoading[currEmailID]}
+                                        className="mx-auto mb-4 block rounded-md px-4 py-2 text-sm disabled:opacity-50"
+                                    >
+                                        {historyLoading[currEmailID] ? 'Loading older messages…' : 'Load older messages'}
+                                    </button>
+                                )}
+                                {historyLoading[currEmailID] && !chats[currEmailID]?.messages?.length && (
+                                    <Typography className="py-4 text-center">Loading messages…</Typography>
+                                )}
                                 {chats[currEmailID]?.messages.length > 0 ? (
-                                    chats[currEmailID].messages.map((msg, index) => {
+                                    chats[currEmailID].messages.map((msg) => {
                                         const isUserMessage = msg.side === 'me';
 
                                         return (
-                                            <Box key={index} className={`flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}>
+                                            <Box key={`${msg.messageId}`} className={`flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}>
                                                 <Box
                                                     className={`connekt-message-bubble max-w-[70%] p-2 rounded-lg ${isUserMessage ? 'connekt-message-own bg-indigo-500 text-white' : 'connekt-message-incoming bg-indigo-50 text-black'}`}
                                                 >   
