@@ -72,7 +72,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const historyRequestRef = useRef(new Set());
     const historyLoadedRef = useRef(new Set());
     const preserveScrollRef = useRef(null);
-    const suppressAutoScrollRef = useRef(false);
+    const previousVisibleMessagesRef = useRef({ conversationId: null, lastMessageId: null });
+    const isNearBottomRef = useRef(true);
     const logoutHandledRef = useRef(false);
     const localStorageChats = getChatSummaries(emailId);
     const myFullName = useRef('');
@@ -656,6 +657,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 const data = await response.json();
                 if (data.success) {
                     toast.success(`${data.message}`);
+                    preserveScrollRef.current = null;
                     setCurrEmailID(receiverEmailID);
                     loadConversationHistory(receiverEmailID, null, 'direct');
                      // Store the userName in chats if the email doesn't exist yet
@@ -682,6 +684,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     };
 
     const currentEmailHandler = (email) => {
+        preserveScrollRef.current = null;
         setCurrEmailID(email);
         const conversationType = chats[email]?.type === 'Group' ? 'group' : 'direct';
         loadConversationHistory(email, null, conversationType);
@@ -779,6 +782,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     };
 
     const handleMessageListScroll = (event) => {
+        const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+        isNearBottomRef.current = scrollHeight - clientHeight - scrollTop <= 100;
         if (event.currentTarget.scrollTop <= 40) {
             loadOlderMessages();
         }
@@ -798,18 +803,31 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         const messageList = messageListRef.current;
         messageList.scrollTop = scrollPosition.top + (messageList.scrollHeight - scrollPosition.height);
         preserveScrollRef.current = null;
-        suppressAutoScrollRef.current = true;
     }, [currEmailID, chats[currEmailID]?.messages]);
 
-    useEffect(() => {
-        if (suppressAutoScrollRef.current) {
-            suppressAutoScrollRef.current = false;
-            return;
+    useLayoutEffect(() => {
+        const previous = previousVisibleMessagesRef.current;
+        const messages = chats[currEmailID]?.messages || [];
+        const lastMessage = messages[messages.length - 1];
+        const lastMessageId = lastMessage?.messageId === undefined
+            ? lastMessage
+            : String(lastMessage.messageId);
+        const conversationChanged = previous.conversationId !== currEmailID;
+        const newestMessageChanged = previous.lastMessageId !== lastMessageId;
+
+        if (conversationChanged) {
+            isNearBottomRef.current = true;
         }
-        if (currEmailID && chats && chats[currEmailID] && chats[currEmailID].messages && messagesEndRef.current) {
-            messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
+        if (messageListRef.current && (conversationChanged ||
+            (newestMessageChanged && isNearBottomRef.current))) {
+            messageListRef.current.scrollTop = messageListRef.current.scrollHeight;
         }
-    }, [currEmailID, chats]);
+
+        previousVisibleMessagesRef.current = {
+            conversationId: currEmailID,
+            lastMessageId
+        };
+    }, [currEmailID, chats[currEmailID]?.messages]);
 
     useEffect(() => {
       localStorage.setItem(`${emailId}`, JSON.stringify(chats));
