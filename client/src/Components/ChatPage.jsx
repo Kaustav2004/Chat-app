@@ -215,9 +215,15 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 in: true
                             };
                         } else {
-                            // Update profilePhoto for existing group
-                            updatedChats[group._id].profilePhoto = group.groupProfilePic;
-                            updatedChats[group._id]. messageIds = new Set([]) ;
+                            updatedChats[group._id] = {
+                                ...updatedChats[group._id],
+                                type: 'Group',
+                                fullName: group.groupName,
+                                groupId: group._id,
+                                profilePhoto: group.groupProfilePic,
+                                members: group.members,
+                                messageIds: new Set()
+                            };
                         }
                     });
                 
@@ -651,6 +657,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 if (data.success) {
                     toast.success(`${data.message}`);
                     setCurrEmailID(receiverEmailID);
+                    loadConversationHistory(receiverEmailID, null, 'direct');
                      // Store the userName in chats if the email doesn't exist yet
                     setChats((prevChats) => {
                         const updatedChats = { ...prevChats };
@@ -676,21 +683,24 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const currentEmailHandler = (email) => {
         setCurrEmailID(email);
+        const conversationType = chats[email]?.type === 'Group' ? 'group' : 'direct';
+        loadConversationHistory(email, null, conversationType);
 
         if (isSmallScreen) {
             setShowChatList(false);  // Hide chat list on small screens when a chat is selected
         }
     };
 
-    const loadConversationHistory = async (conversationId, before = null) => {
+    const loadConversationHistory = async (conversationId, before = null, knownConversationType = null) => {
         if (!conversationId) return;
-        const requestKey = `${conversationId}:${before || 'latest'}`;
+        const conversationType = knownConversationType ||
+            (chats[conversationId]?.type === 'Group' ? 'group' : 'direct');
+        const requestKey = `${conversationType}:${conversationId}:${before || 'latest'}`;
         if (historyRequestRef.current.has(requestKey)) return;
         historyRequestRef.current.add(requestKey);
         setHistoryLoading((previous) => ({ ...previous, [conversationId]: true }));
 
         try {
-            const conversationType = chats[conversationId]?.type === 'Group' ? 'group' : 'direct';
             const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/history`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
