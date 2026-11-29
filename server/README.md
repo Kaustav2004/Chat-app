@@ -55,4 +55,9 @@ token and checks group membership or admin permissions where required. Do not
 trust an email or sender identity supplied in a request body.
 
 Socket.IO event authentication and room permissions are a separate step and
-are not covered by this API middleware yet.
+use the same login JWT in the Socket.IO handshake. The server derives the
+sender from that verified identity, checks group membership before joining or
+sending to a group, and disconnects the socket when its token expires.
+
+Run the server authentication checks with `npm test` from the `server`
+directory.

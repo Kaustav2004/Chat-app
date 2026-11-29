@@ -409,69 +409,6 @@ export const deleteAccount = async (req,res) => {
     }
 }
 
-export const updateStatus = async (req,res)=>{
-    try{
-        const {status} = req.body;
-        if (!['online', 'offline'].includes(status)) {
-            return res.status(400).json({ success: false, message: 'Invalid status' });
-        }
-        const response = await User.findByIdAndUpdate(req.auth.userId,{
-            currStatus:status
-        },{new:true})
-
-        if (!response) {
-            return res.status(401).json({ success: false, message: 'Your account is no longer available' });
-        }
-        return res.status(200).json({
-            success:true,
-            message:"Status updated successfully"
-        })
-
-    }
-    catch(err){
-        console.error(err);
-        return res.status(500).json({
-            success: false,
-            message: err.message
-        });
-    }
-}
-
-export const updateSocket = async (req,res) => {
-    const {socketId} = req.body;
-    try {
-        let expiryTime = new Date(Date.now() + 12 * 60 * 60 * 1000);
-        let currStatus = 'online';
-        if(socketId==='None') {
-            currStatus='offline';
-            expiryTime=-1;
-        }
-        const response = await User.findByIdAndUpdate(req.auth.userId,{
-                socketId:socketId,
-                socketIdExpiry: expiryTime,
-                currStatus:currStatus
-        },{new:true});
-        if(response){
-            return res.status(200).json({
-                success:true,
-                message:"SocketId Update Successfully"
-            })
-        }
-        else{
-            return res.json({
-                success:false,
-                message:"error in updating socketId"
-            })
-        }
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({
-            success:false,
-            message:error
-        })
-    }
-}
-
 export const fetchStatus = async (req,res)=>{
     try{
         const {emailId} = req.body;
@@ -576,6 +513,9 @@ export const removeMember = async (req, res) => {
         }
         if (req.auth.emailId !== member && !group.admins.includes(req.auth.emailId)) {
             return res.status(403).json({ success: false, message: 'Only group admins can remove other members' });
+        }
+        if (group.admins.includes(member) && group.admins.length === 1) {
+            return res.status(400).json({ success: false, message: 'Promote another admin before leaving this group' });
         }
 
         // Remove member from the group

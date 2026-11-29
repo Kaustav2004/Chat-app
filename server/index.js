@@ -7,12 +7,12 @@ import authRoutes from './Routes/authRoutes.js';
 import chatRoutes from './Routes/chatRoutes.js';
 import dotenv from 'dotenv';
 import User from './Models/User.js';
+import Group from './Models/Group.js';
+import authenticateSocket from './Middleware/authenticateSocket.js';
 
 dotenv.config();
 
 const app = express();
-const connectedUsers = new Map(); 
-
 // Create server
 
 const corsOptions = {
@@ -31,6 +31,7 @@ const io = new Server(server, {
   cors: corsOptions,
 });
 
+io.use(authenticateSocket);
 
 // Middlewares
 
@@ -54,111 +55,169 @@ app.get('/', (req, res) => {
 app.use("/api/v1", authRoutes);
 app.use("/api/v1", chatRoutes);
 
-// Handle socket connection
 io.on('connection', (socket) => {
-  console.log('a user connected:', socket.id);
-  
+  const user = socket.data.user;
+  socket.join(user.emailId);
+  const tokenExpiryTimer = setTimeout(
+    () => socket.disconnect(true),
+    Math.max(0, user.expiresAt - Date.now())
+  );
 
-  socket.on('register', (emailId) => {
-    connectedUsers.set(socket.id, emailId);
-    console.log(`Registered ${emailId} with socket ID ${socket.id}`);
+  User.findByIdAndUpdate(user.id, {
+    socketId: socket.id,
+    socketIdExpiry: new Date(Date.now() + 12 * 60 * 60 * 1000),
+    currStatus: 'online'
+  }).then(() => {
+    io.emit('currStatus', { userId: user.emailId, status: 'online' });
+  }).catch((error) => {
+    console.error('Unable to update socket presence:', error);
+    socket.disconnect(true);
   });
 
-  // Handle user joining a personal room based on emailId
-  socket.on('joinRoom', async ({emailId,user}) => {
-    socket.join(emailId);
-    socket.emailId = emailId;
-    console.log(`User with socket ID ${socket.id} joined room: ${emailId}`);
-
-    if(user==='me'){
-      // Emit the 'online' event to all clients or specific ones as needed
-      io.emit("currStatus", { userId: emailId, status: "online" }); 
-
-      // upadte on db
-      try {
-        await User.findOneAndUpdate(
-          { emailId },
-          {
-            socketId: socket.id,
-            socketIdExpiry: new Date(Date.now() + 12 * 60 * 60 * 1000),
-            currStatus: 'online'
-          }
-        );
-      } catch (error) {
-        console.log(error);
-      }
+  socket.on('joinRoom', async ({ roomId } = {}) => {
+    if (typeof roomId !== 'string' || !roomId) return;
+    if (roomId === user.emailId) {
+      socket.join(user.emailId);
+      return;
     }
-
-
-  });
-
-  // for group notification--send from the group creator
-  socket.on('notify',({emailId,groupName,groupId})=>{
-    io.to(emailId).emit('addGroup', { groupName,groupId });
-  })
-
-  // Handling chat messages within the group
-  socket.on('sendGroupMessage', ({ messageId, groupName, message, sender, time, fullName, type }) => {
-
-    // Broadcast the message to all users in the group room
-    socket.broadcast.to(groupName).emit('receiveGroupMessage', {
-      messageId,
-      sender,
-      message,
-      groupName,
-      time,
-      fullName,
-      type
-    });
-
-  });
-
-  // remove user from group
-  socket.on('disableUser',({groupName, user}) => {
-    io.to(user).emit('disableGroup',{groupName});
-  })
-  
-  // Send message to another user by their room (email)
-  socket.on('sendMessage', ({ messageId, sender, receiver, message, time, type, fullName,isSeen }) => {
-    console.log(`${sender} sends message to ${receiver}: ${message}`);
-    io.to(receiver).emit('receiveMessage', { messageId, sender, message, time, type, fullName, isSeen});
-  });
-
-  // update seen message
-  socket.on('seenUpdate',({messageId, receiver, sender}) => {
-    io.to(receiver).emit('updateMessage', {messageId, sender});
-  })
-
-
-  // user
-  // Handle disconnection
-  socket.on('disconnect', async () => {
-    console.log('User disconnected:', socket.id);
-
-    const emailId = connectedUsers.get(socket.id); // Retrieve emailId
-    if (!emailId) {
-        console.log(`No emailId found for socket ID ${socket.id}`);
-        return;
-    }
-
-    // Remove the user from the connected users map
-    connectedUsers.delete(socket.id);
-
-    // Emit the "currStatus" event and update the database
-    io.emit("currStatus", { userId: emailId, status: "offline" });
 
     try {
-      await User.findOneAndUpdate(
-        { emailId, socketId: socket.id },
+      const group = await Group.findOne({ _id: roomId, members: user.emailId }).select('_id');
+      if (!group) {
+        socket.emit('roomError', { message: 'You are not allowed to join this room' });
+        return;
+      }
+      socket.join(group._id.toString());
+    } catch (error) {
+      console.error('Unable to authorize room join:', error);
+      socket.emit('roomError', { message: 'Unable to join this room' });
+    }
+  });
+
+  socket.on('notify', async ({ emailId, groupId } = {}) => {
+    if (typeof emailId !== 'string' || typeof groupId !== 'string') return;
+    try {
+      const group = await Group.findOne({
+        _id: groupId,
+        members: user.emailId,
+        admins: user.emailId
+      }).select('groupName members');
+      if (!group || !group.members.includes(emailId)) return;
+      io.to(emailId).emit('addGroup', { groupName: group.groupName, groupId: group._id });
+    } catch (error) {
+      console.error('Unable to authorize group notification:', error);
+    }
+  });
+
+  socket.on('sendGroupMessage', async ({ messageId, groupName, message, time, type } = {}) => {
+    if (!messageId || typeof message !== 'string' || !message || typeof groupName !== 'string') return;
+
+    try {
+      const group = await Group.findOne({ _id: groupName, members: user.emailId }).select('_id');
+      if (!group) return;
+      socket.to(group._id.toString()).emit('receiveGroupMessage', {
+        messageId,
+        sender: user.emailId,
+        message,
+        groupName: group._id.toString(),
+        time,
+        fullName: user.fullName,
+        type
+      });
+    } catch (error) {
+      console.error('Unable to authorize group message:', error);
+    }
+  });
+
+  socket.on('disableUser', async ({ groupName, user: targetEmail } = {}) => {
+    if (typeof targetEmail !== 'string' || typeof groupName !== 'string') return;
+    try {
+      const group = await Group.findOne({
+        _id: groupName,
+        admins: user.emailId,
+        members: { $ne: targetEmail }
+      }).select('_id');
+      if (!group || typeof targetEmail !== 'string') return;
+      io.to(targetEmail).emit('disableGroup', { groupName: group._id.toString() });
+    } catch (error) {
+      console.error('Unable to authorize group removal notice:', error);
+    }
+  });
+
+  socket.on('sendMessage', async ({ messageId, receiver, message, time, type } = {}) => {
+    if (!messageId || typeof receiver !== 'string' || typeof message !== 'string' || !message) return;
+
+    try {
+      const recipient = await User.findOne({ emailId: receiver }).select('emailId');
+      if (!recipient) return;
+      io.to(recipient.emailId).emit('receiveMessage', {
+        messageId,
+        sender: user.emailId,
+        message,
+        time,
+        type,
+        fullName: user.fullName,
+        isSeen: false
+      });
+    } catch (error) {
+      console.error('Unable to deliver direct message:', error);
+    }
+  });
+
+  socket.on('seenUpdate', async ({ messageId, receiver, sender } = {}) => {
+    if (!messageId || typeof receiver !== 'string' || sender !== user.emailId) return;
+
+    try {
+      const recipient = await User.findOne({ emailId: receiver }).select('emailId');
+      if (!recipient) return;
+      io.to(recipient.emailId).emit('updateMessage', {
+        messageId,
+        sender: user.emailId
+      });
+    } catch (error) {
+      console.error('Unable to deliver read receipt:', error);
+    }
+  });
+
+  socket.on('logout', async (acknowledge) => {
+    try {
+      const result = await User.findOneAndUpdate(
+        { _id: user.id, socketId: socket.id },
         {
           socketId: 'None',
           socketIdExpiry: new Date(0),
           currStatus: 'offline'
         }
       );
-      io.emit("currStatus", { userId: emailId, status: "offline" });
+      if (result) {
+        io.emit('currStatus', { userId: user.emailId, status: 'offline' });
+      }
+      if (typeof acknowledge === 'function') acknowledge({ success: Boolean(result) });
+      socket.disconnect(true);
     } catch (error) {
-    console.log(error);
+      console.error('Unable to complete socket logout:', error);
+      if (typeof acknowledge === 'function') acknowledge({ success: false });
+      socket.disconnect(true);
+    }
+  });
+
+  socket.on('disconnect', async () => {
+    clearTimeout(tokenExpiryTimer);
+
+    try {
+      const result = await User.findOneAndUpdate(
+        { _id: user.id, socketId: socket.id },
+        {
+          socketId: 'None',
+          socketIdExpiry: new Date(0),
+          currStatus: 'offline'
+        }
+      );
+      if (result) {
+        io.emit('currStatus', { userId: user.emailId, status: 'offline' });
+      }
+    } catch (error) {
+      console.error('Unable to clear socket presence:', error);
     }
   });
 });

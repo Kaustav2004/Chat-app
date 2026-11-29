@@ -112,7 +112,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             return;
         }
         setmainPageLoad(true);
-        const newSocket = io(`${BackendUrl}/`);
+        const newSocket = io(`${BackendUrl}/`, {
+            auth: {
+                token: localStorage.getItem('token')
+            }
+        });
     
         const fetchUserInfo = async () => {
             try {
@@ -333,29 +337,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         fetchUndeliveredMessages();
         fetchMyOfflineMessagesStatus();
 
-        // Socket event handlers
-        newSocket.on('connect', () => {
-            const updateStatus = async () =>{
-                try {
-
-                    const response1 = await authenticatedFetch(`${BackendUrl}/api/v1/updateSocket`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ emailId: emailId, socketId: newSocket.id })
-                    });
-                    
-                   const response = await authenticatedFetch(`${BackendUrl}/api/v1/updateStatus`, {
-                       method: 'POST',
-                       headers: { 'Content-Type': 'application/json' },
-                       body: JSON.stringify({ socketId: newSocket.id, status:"online" })
-                   });
-                } catch (error) {
-                   console.log(error);
-                }
-            }
-            updateStatus();
-        });
-    
         newSocket.on('disconnect', () => {
             console.log('Disconnected from the server');
         });
@@ -365,8 +346,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         });
     
         setSocket(newSocket); // Set the socket state
-        
-        newSocket.emit('register', emailId);
         return () => {
             newSocket.disconnect(); // Clean up the socket on unmount
         };
@@ -1668,8 +1647,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     }
 
     const logOutHandlerFunction = () => {
-        socket.emit("currStatus", { userId: emailId, status: "offline" });
-        logOutHandler();
+        if (!socket?.connected) {
+            logOutHandler();
+            return;
+        }
+        socket.emit('logout', logOutHandler);
     }
     useEffect(() => {
         if (socket) {
@@ -1887,10 +1869,9 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         localStorage.setItem(`${emailId}Rooms`, JSON.stringify(allRooms));
 
         // add user to all room in allRooms
-        Object.entries(allRooms).map(([key,email])=>{
-            const user = (emailId===email) ? 'me':'other';
-            socket.emit('joinRoom', {emailId:email,user:user});
-        })
+        Object.values(allRooms).forEach((roomId) => {
+            socket.emit('joinRoom', { roomId });
+        });
       }   
     }, [socket,allRooms])
     

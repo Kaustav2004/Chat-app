@@ -1,5 +1,5 @@
 import express from 'express';
-import { addMember, backUpChat, checkGroupName, checkUser, createGroup, deleteAccount, deleteGroup, fetchGroupInfo, fetchGroupMessages, fetchStatus, getMyOfflineMessages, getUndeliveredMessages, groupMessageStore, imageUpload, makeAdmin, removeAdmin, removeMember, undeliveredMessageStore, updateName, updatePassword, updateSocket, updateStatus, uploadFile, uploadMiddleware } from '../Controllers/Chat.js';
+import { addMember, backUpChat, checkGroupName, checkUser, createGroup, deleteAccount, deleteGroup, fetchGroupInfo, fetchGroupMessages, fetchStatus, getMyOfflineMessages, getUndeliveredMessages, groupMessageStore, imageUpload, makeAdmin, removeAdmin, removeMember, undeliveredMessageStore, updateName, updatePassword, uploadFile, uploadMiddleware } from '../Controllers/Chat.js';
 import requireAuth from '../Middleware/requireAuth.js';
 
 const router = express.Router();
@@ -7,7 +7,6 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.post("/checkUser", checkUser);
-router.post("/updateSocket",updateSocket);
 router.post("/verifyGroup", checkGroupName);
 router.post("/createGroup", createGroup);
 router.post("/imageUpload",uploadMiddleware, imageUpload);
@@ -15,7 +14,6 @@ router.post('/fileUpload',uploadMiddleware, uploadFile);
 router.post("/updateName",updateName);
 router.post("/updatePassword",updatePassword);
 router.post("/deleteAccount",deleteAccount);
-router.post("/updateStatus",updateStatus);
 router.post("/fetchStatus",fetchStatus);
 router.post("/fetchGroupInfo",fetchGroupInfo);
 router.post("/addMember",addMember);

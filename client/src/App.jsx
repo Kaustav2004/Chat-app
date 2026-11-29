@@ -6,38 +6,18 @@ import UpdateProfile from './Components/UpdateProfile';
 import { getEmailFromToken } from './Util/JwtDecode';
 import toast from 'react-hot-toast';
 import ResetPassword from './Components/ResetPassword';
-import authenticatedFetch from './Util/authenticatedFetch';
 
 const App = () => {
-  const BackendUrl = import.meta.env.VITE_BASE_URL;
   const infoEmail = getEmailFromToken();
   const init = infoEmail ? infoEmail :'';
   const [emailId, setemailId] = useState(init);
   const navigate = useNavigate();
-  const logOutHandler = async() => {
-    try {
-      const response = await authenticatedFetch(`${BackendUrl}/api/v1/updateSocket`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({emailId:emailId, socketId:'None'})
-      });
-
-      const data = await response.json();
-      if(data.success){
-        localStorage.removeItem('token');
-        localStorage.removeItem(`${emailId}`);
-        navigate('/auth');
-        setemailId('');
-        toast.success('LogOut Successfully')
-      }
-      else{
-        toast.error("Problem in logOut");
-      }
-
-    } catch (error) {
-      toast.error("Problem in logOut");
-    }
-    
+  const logOutHandler = () => {
+    localStorage.removeItem('token');
+    localStorage.removeItem(`${emailId}`);
+    navigate('/auth');
+    setemailId('');
+    toast.success('LogOut Successfully');
   }
   useEffect(() => {
     const response = getEmailFromToken();
