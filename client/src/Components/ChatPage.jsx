@@ -94,9 +94,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const myProfilePic = useRef('');
     const sentMessageIds = useRef(new Set());
     const receiveMessageIds = useRef(new Set());
+    const messageSendInProgressRef = useRef(false);
     const [socket, setSocket] = useState(null);
     const [receiverEmailID, setReceiverEmailID] = useState('');
     const [message, setMessage] = useState('');
+    const [isSendingMessage, setIsSendingMessage] = useState(false);
     const [chats, setChats] = useState(localStorageChats);
     const [historyPagination, setHistoryPagination] = useState({});
     const [historyLoading, setHistoryLoading] = useState({});
@@ -507,116 +509,114 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const sendHandler = async (e) => {
         e.preventDefault();
+        if (messageSendInProgressRef.current || !message.trim() || !currEmailID) return;
 
-        if(message==='' || !currEmailID) return;
-        
+        messageSendInProgressRef.current = true;
+        setIsSendingMessage(true);
+        const messageText = message;
+        const conversationId = currEmailID;
         const messageId = createMessageId();
         const timestamp = Date().split("GMT")[0].trim();
 
-        if (!sentMessageIds.current.has(messageId)) {
-            sentMessageIds.current.add(messageId);
-            try {
-                await deliverDirectMessage({
-                    messageId,
-                    receiver: currEmailID,
-                    message,
-                    time: timestamp,
-                    type: 'text'
-                });
-            } catch (error) {
-                toast.error(error.message || 'Message could not be sent. Please try again.');
-                sentMessageIds.current.delete(messageId);
-                return;
-            }
-
-            // Update chats state
+        sentMessageIds.current.add(messageId);
+        try {
+            await deliverDirectMessage({
+                messageId,
+                receiver: conversationId,
+                message: messageText,
+                time: timestamp,
+                type: 'text'
+            });
             setChats((prevChats) => {
                 const updatedChats = { ...prevChats };
-                if (!updatedChats[currEmailID]) {
-                    updatedChats[currEmailID] = { messages: [], lastMessage: {},unreadMessages:0, status:'' };
+                if (!updatedChats[conversationId]) {
+                    updatedChats[conversationId] = { messages: [], lastMessage: {}, unreadMessages: 0, status: '' };
                 }
-                updatedChats[currEmailID].messages ||= [];
+                updatedChats[conversationId].messages ||= [];
 
-                const messageExists = updatedChats[currEmailID].messages.some(
+                const messageExists = updatedChats[conversationId].messages.some(
                     (msg) => String(msg.messageId) === messageId
                 );
-
-                if(!messageExists){
-                    updatedChats[currEmailID].messages.push({
+                if (!messageExists) {
+                    updatedChats[conversationId].messages.push({
                         side: 'me',
-                        messageId: messageId,
-                        message: message,
+                        messageId,
+                        message: messageText,
                         time: timestamp,
-                        type:'text',
+                        type: 'text',
                         isSeen: false
                     });
-    
-                    updatedChats[currEmailID].lastMessage = {
+                    updatedChats[conversationId].lastMessage = {
                         side: 'me',
-                        message: message,
+                        message: messageText,
                         time: timestamp
                     };
                 }
-                
-                // Clear message input immediately after sending
-                setMessage('');
                 return updatedChats;
             });
+            setMessage('');
+        } catch (error) {
+            toast.error(error.message || 'Message could not be sent. Please try again.');
+            sentMessageIds.current.delete(messageId);
+        } finally {
+            messageSendInProgressRef.current = false;
+            setIsSendingMessage(false);
         }
     };
 
     const sendGroupMessage = async (e) => {
         e.preventDefault();
+        if (messageSendInProgressRef.current || !message.trim() || !currEmailID) return;
+
+        messageSendInProgressRef.current = true;
+        setIsSendingMessage(true);
+        const messageText = message;
+        const conversationId = currEmailID;
         const messageId = createMessageId();
         const timestamp = Date().split("GMT")[0].trim();
-        if (message !== '' && currEmailID) {
-            if (!sentMessageIds.current.has(messageId)) {
-                sentMessageIds.current.add(messageId);
-                try {
-                    await deliverGroupMessage({
-                        messageId,
-                        groupName: currEmailID,
-                        message,
-                        time: timestamp,
-                        type: 'Normal Message'
-                    });
-                } catch (error) {
-                    toast.error(error.message || 'Group message could not be sent');
-                    sentMessageIds.current.delete(messageId);
-                    return;
+
+        sentMessageIds.current.add(messageId);
+        try {
+            await deliverGroupMessage({
+                messageId,
+                groupName: conversationId,
+                message: messageText,
+                time: timestamp,
+                type: 'Normal Message'
+            });
+            setChats((prevChats) => {
+                const updatedChats = { ...prevChats };
+                if (!updatedChats[conversationId]) {
+                    updatedChats[conversationId] = { messages: [], lastMessage: {}, messageIds: new Set() };
                 }
-
-                setChats((prevChats) => {
-                    const updatedChats = { ...prevChats };
-                    if (!updatedChats[currEmailID]) {
-                        updatedChats[currEmailID] = { messages: [], lastMessage: {}, messageIds: new Set([]) };
-                    }
-                    updatedChats[currEmailID].messages ||= [];
-                    updatedChats[currEmailID].messageIds ||= new Set();
-                    const messageExists = updatedChats[currEmailID].messages.some(
-                        (item) => String(item.messageId) === messageId
-                    );
-
-                    if(!messageExists){
-                        updatedChats[currEmailID].messageIds.add(messageId);
-                        updatedChats[currEmailID].messages.push({
-                            side: 'me',
-                            message: message,
-                            time: timestamp,
-                            messageId: messageId,
-                        });
-    
-                        updatedChats[currEmailID].lastMessage = {
-                            side: 'me',
-                            message: message,
-                            time: timestamp
-                        };
-                    }
-                    
-                    setMessage('');
-                    return updatedChats;
-                });
-            }
+                updatedChats[conversationId].messages ||= [];
+                updatedChats[conversationId].messageIds ||= new Set();
+                const messageExists = updatedChats[conversationId].messages.some(
+                    (item) => String(item.messageId) === messageId
+                );
+                if (!messageExists) {
+                    updatedChats[conversationId].messageIds.add(messageId);
+                    updatedChats[conversationId].messages.push({
+                        side: 'me',
+                        message: messageText,
+                        time: timestamp,
+                        messageId
+                    });
+                    updatedChats[conversationId].lastMessage = {
+                        side: 'me',
+                        message: messageText,
+                        time: timestamp
+                    };
+                }
+                return updatedChats;
+            });
+            setMessage('');
+        } catch (error) {
+            toast.error(error.message || 'Group message could not be sent');
+            sentMessageIds.current.delete(messageId);
+        } finally {
+            messageSendInProgressRef.current = false;
+            setIsSendingMessage(false);
         }
     };
 
@@ -2531,7 +2531,8 @@ return (
                                     placeholder="Your message"
                                     value={message}
                                     onChange={changeHandler}
-                                    disabled={chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in}
+                                    disabled={isSendingMessage ||
+                                        (chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in)}
                                     rows={1}
                                     style={{
                                         width: '100%',
@@ -2570,8 +2571,13 @@ return (
                                         <EmojiPicker onEmojiClick={onEmojiClick} />
                                     </div>
                                 )}
-                                <button>
-                                    <SendRoundedIcon  sx={{ color: 'primary.main' }} type="submit" className='-rotate-45 ml-2 '/>
+                                <button
+                                    type="submit"
+                                    aria-label="Send message"
+                                    disabled={isSendingMessage || !message.trim() ||
+                                        (chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in)}
+                                >
+                                    <SendRoundedIcon sx={{ color: 'primary.main' }} className='-rotate-45 ml-2 '/>
                                 </button>
                                 
                             </form>
