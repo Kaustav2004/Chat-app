@@ -17,17 +17,8 @@ const otpSchema = new mongoose.Schema({
     }
 });
 
-async function sendMailForOtp(email, otp) {
-    try {
-        const info = await sendEmail(email, "Verification Mail", otp);
-    } catch (err) {
-        console.log(err);
-    }
-}
-
-otpSchema.pre('save', async function (next) {
-    await sendMailForOtp(this.email, this.otp);
-    next();
+otpSchema.pre('save', async function () {
+    await sendEmail(this.email, "Verification Mail", this.otp);
 });
 
 const Otp = mongoose.model("Otp", otpSchema);

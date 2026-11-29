@@ -46,10 +46,10 @@ export const sendOtp = async (req, res) => {
             message: "OTP sent successfully"
         });
     } catch (err) {
-        console.error(err);  // Log the error for debugging
+        console.error("OTP request failed:", err.message);
         return res.status(500).json({
             success: false,
-            message: err.message
+            message: "Unable to send verification email"
         });
     }
 }
@@ -210,7 +210,7 @@ export const resetPassword = async (req,res) => {
     } catch (error) {
         return res.status(500).json({
             success:false,
-            message: error
+            message: "Unable to send password reset email"
         })
     }
     

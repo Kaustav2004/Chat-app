@@ -1,28 +1,9 @@
-import { MailtrapClient } from 'mailtrap';
-import dotenv from 'dotenv';
-dotenv.config();
+import sendGmailMessage from './sendGmailMessage.js';
 
 const sendEmail = async (email, title, otp) => {
-    const TOKEN = process.env.MAILTRAP_API_TOKEN;
     const currentYear = new Date().getFullYear();
-    
-    if (!TOKEN) {
-        console.error("❌ MAILTRAP_API_TOKEN is missing!");
-        throw new Error("Mailtrap API token not configured");
-    }
 
-    try {
-        const client = new MailtrapClient({ token: TOKEN });
-
-        const result = await client.send({
-            from: {
-                email: process.env.SENDER_EMAIL || "hello@demomailtrap.co",
-                name: process.env.SENDER_NAME || "Connekt",
-            },
-            to: [{ email: email }],
-            subject: title,
-            text: `Your OTP code is ${otp}. Expires in 2 minutes.`,
-            html: `
+    const html = `
                 <!DOCTYPE html>
                 <html>
                 <head>
@@ -144,16 +125,14 @@ const sendEmail = async (email, title, otp) => {
                     </table>
                 </body>
                 </html>
-            `,
-            category: "Email Verification",
-        });
+            `;
 
-        console.log("✅ OTP email sent:", result);
-        return result;
-    } catch (err) {
-        console.error("❌ Email sending failed:", err.message);
-        throw err;
-    }
+    return sendGmailMessage({
+        to: email,
+        subject: title,
+        text: `Your OTP code is ${otp}. Expires in 2 minutes.`,
+        html,
+    });
 }
 
 export default sendEmail;

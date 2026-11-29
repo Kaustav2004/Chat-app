@@ -1,31 +1,11 @@
-import { MailtrapClient } from 'mailtrap';
-import dotenv from 'dotenv';
-dotenv.config();
+import sendGmailMessage from './sendGmailMessage.js';
 
 const sendResetPasswordLink = async (email, title, link) => {
     const frontendUrl = process.env.BASE_URL;
-    const TOKEN = process.env.MAILTRAP_API_TOKEN;
     const currentYear = new Date().getFullYear();
-    
-    if (!TOKEN) {
-        console.error("❌ MAILTRAP_API_TOKEN is missing!");
-        throw new Error("Mailtrap API token not configured");
-    }
 
-    try {
-        const client = new MailtrapClient({ token: TOKEN });
-
-        const frontendLink = `${frontendUrl}/resetPassWord/Newpass?token=${link}`;
-        
-        const result = await client.send({
-            from: {
-                email: process.env.SENDER_EMAIL || "hello@demomailtrap.co",
-                name: process.env.SENDER_NAME || "Connekt",
-            },
-            to: [{ email: email }],
-            subject: title,
-            text: `Reset password Link --> ${frontendLink}. Valid for 10 minutes.`,
-            html: `
+    const frontendLink = `${frontendUrl}/resetPassWord/Newpass?token=${link}`;
+    const html = `
                 <!DOCTYPE html>
                 <html>
                 <head>
@@ -138,16 +118,14 @@ const sendResetPasswordLink = async (email, title, link) => {
                     </table>
                 </body>
                 </html>
-            `,
-            category: "Password Reset",
-        });
+            `;
 
-        console.log("✅ Reset password email sent:", result);
-        return result;
-    } catch (err) {
-        console.error("❌ Email sending failed:", err.message);
-        throw err;
-    }
+    return sendGmailMessage({
+        to: email,
+        subject: title,
+        text: `Reset password Link --> ${frontendLink}. Valid for 10 minutes.`,
+        html,
+    });
 }
 
 export default sendResetPasswordLink;

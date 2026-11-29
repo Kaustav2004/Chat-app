@@ -1,0 +1,43 @@
+# Server email setup
+
+OTP verification and password-reset messages are sent through the Gmail API.
+
+## Required environment variables
+
+Configure these in the server environment (for example, Render) or in a local
+`.env` file:
+
+- `GMAIL_CLIENT_ID`
+- `GMAIL_CLIENT_SECRET`
+- `GMAIL_REFRESH_TOKEN`
+- `GMAIL_USER` — the Gmail or Google Workspace address authorized by the token
+- `SENDER_NAME` — optional; defaults to `Connekt`
+- `BASE_URL` — frontend origin used in password-reset links
+
+Never commit real OAuth credentials or refresh tokens.
+
+## Google OAuth setup
+
+1. In Google Cloud, enable the Gmail API. In Google Auth Platform, add the
+   sending Gmail account as a test user if the app is in Testing.
+2. Open **Google Auth Platform → Clients** and edit the Web OAuth client.
+   Add `https://developers.google.com/oauthplayground` as an authorized
+   redirect URI, then save.
+3. Open [OAuth 2.0 Playground](https://developers.google.com/oauthplayground/).
+   Open its settings, enable **Use your own OAuth credentials**, and enter the
+   OAuth client ID and secret. Enable offline access / force consent if those
+   options are shown.
+4. In Step 1, enter `https://www.googleapis.com/auth/gmail.send`, click
+   **Authorize APIs**, and sign in as the account that will send email.
+5. In Step 2, exchange the authorization code for tokens. Store the returned
+   refresh token as `GMAIL_REFRESH_TOKEN`; set `GMAIL_USER` to the same account.
+6. Configure the variables in Render's server service, then redeploy.
+
+Never put real credentials in `.env.example`, commit them, or paste them into
+chat. Use `.env.example` as a template for an ignored local `.env` file.
+
+If OAuth Playground does not return a refresh token, revoke the existing app
+grant in the sender account's Google Account security settings, then repeat the
+authorization with offline access and consent enabled. While the consent screen
+is in Testing, Google can expire refresh tokens after seven days. Public use of
+the `gmail.send` sensitive scope may require Google's OAuth verification.

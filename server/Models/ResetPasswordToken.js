@@ -17,17 +17,8 @@ const resetPasswordTokenSchema = new mongoose.Schema({
     }
 })
 
-async function sendMailForPasswordReset(emailId, token) {
-    try {
-        const info = await sendResetPasswordLink(emailId, "Reset Password Mail", token);
-    } catch (err) {
-        console.log(err);
-    }
-}
-
-resetPasswordTokenSchema.pre('save', async function (next) {
-    await sendMailForPasswordReset(this.emailId, this.token);
-    next();
+resetPasswordTokenSchema.pre('save', async function () {
+    await sendResetPasswordLink(this.emailId, "Reset Password Mail", this.token);
 });
 
 const ResetPasswordToken=mongoose.model("ResetPasswordToken",resetPasswordTokenSchema);
