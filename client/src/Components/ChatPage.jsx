@@ -778,6 +778,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         loadConversationHistory(currEmailID, pagination.cursor);
     };
 
+    const handleMessageListScroll = (event) => {
+        if (event.currentTarget.scrollTop <= 40) {
+            loadOlderMessages();
+        }
+    };
+
     const handleCloseGroupForm = () => {
         setopenGroupForm(false);
     };
@@ -2385,16 +2391,15 @@ return (
                             </div>
 
                             {/* messages display */}
-                            <div ref={messageListRef} className="connekt-chat-messages flex-1 overflow-y-auto p-4 mt-14 rounded-md">
-                                {historyPagination[currEmailID]?.hasMore && (
-                                    <button
-                                        type="button"
-                                        onClick={loadOlderMessages}
-                                        disabled={historyLoading[currEmailID]}
-                                        className="mx-auto mb-4 block rounded-md px-4 py-2 text-sm disabled:opacity-50"
-                                    >
-                                        {historyLoading[currEmailID] ? 'Loading older messages…' : 'Load older messages'}
-                                    </button>
+                            <div
+                                ref={messageListRef}
+                                onScroll={handleMessageListScroll}
+                                className="connekt-chat-messages flex-1 overflow-y-auto p-4 mt-14 rounded-md"
+                            >
+                                {historyLoading[currEmailID] && chats[currEmailID]?.messages?.length > 0 && (
+                                    <Typography className="py-2 text-center" role="status">
+                                        Loading older messages…
+                                    </Typography>
                                 )}
                                 {historyLoading[currEmailID] && !chats[currEmailID]?.messages?.length && (
                                     <Typography className="py-4 text-center">Loading messages…</Typography>
