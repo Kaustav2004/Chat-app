@@ -2389,7 +2389,7 @@ return (
                         />
                     </form>
                     <div  className='flex justify-between pl-4 pr-4'>
-                        <p className="mb-2 font-PlaywriteGBS font-semibold">Messages</p>
+                        <p className="connekt-sidebar-heading">Messages</p>
                         <Tooltip title="Create Group" placement="right">
                             <Button onClick={()=>{setopenGroupForm(true)}}> <GroupAddIcon/></Button>
                         </Tooltip>
@@ -2499,15 +2499,16 @@ return (
                             <div
                                 key={index}
                                 onClick={() => currentEmailHandler(email)}
-                                className="connekt-chat-item cursor-pointer p-2 rounded-lg transition duration-200 relative"
+                                className={`connekt-chat-item cursor-pointer p-2 rounded-lg transition duration-200 relative ${currEmailID === email ? 'connekt-chat-item-active' : ''}`}
+                                aria-current={currEmailID === email ? 'true' : undefined}
                             >
-                                <div className="font-bold font-arima text-lg flex gap-2 items-center">
+                                <div className="connekt-chat-item-title flex gap-3 items-center">
                                 <Avatar src={chat?.profilePhoto} />
                                 <p>{chat?.fullName}</p>
                                 </div>
 
                                 {chat.lastMessage && (
-                                <p className="text-gray-600 font-arima pl-12">
+                                <p className="connekt-chat-item-preview pl-14">
                                     {chat.lastMessage?.message?.length > 10
                                     ? chat.lastMessage?.message.substring(0, 10) + "..."
                                     : chat.lastMessage?.message}{" "}
@@ -2701,7 +2702,17 @@ return (
                                     )
                                 }
                                 
-                                <Typography variant="font-PTSans"  className="pl-5 text-xl antialiased font-bold">{chats[currEmailID]?.fullName}</Typography>
+                                <div className="connekt-chat-header-identity">
+                                    <Typography className="connekt-chat-title">{chats[currEmailID]?.fullName}</Typography>
+                                    <Typography className="connekt-chat-subtitle">
+                                        {chats[currEmailID]?.type === 'Group'
+                                            ? 'Group conversation'
+                                            : (chats[currEmailID]?.status === 'online' ||
+                                                chats[currEmailID]?.status === 'Online'
+                                                ? 'Online'
+                                                : 'Direct message')}
+                                    </Typography>
+                                </div>
                                 <div className="ml-auto flex items-center gap-1">
                                     <Tooltip title="Search this conversation">
                                         <IconButton
@@ -2859,7 +2870,10 @@ return (
                                                     {
                                                         msg?.sender &&
 
-                                                        <Typography variant="body1 font-AfacadFlux" className="break-words block">{msg.sender} ({msg.senderEmail})</Typography>
+                                                        <Typography className="connekt-message-sender">
+                                                            <span>{msg.sender}</span>
+                                                            {msg.senderEmail && <span className="connekt-message-sender-email">{msg.senderEmail}</span>}
+                                                        </Typography>
                                                     }
 
                                                     {msg.replyTo && (
@@ -2870,11 +2884,11 @@ return (
                                                     )}
                                                     
                                                     {msg.isDeleted ? (
-                                                        <Typography variant="body1 font-AfacadFlux" className="break-words italic opacity-75">
+                                                        <Typography className="connekt-message-text connekt-message-deleted">
                                                             {msg.message || 'This message was deleted'}
                                                         </Typography>
                                                     ) : (!msg.type || msg.type !== 'file') && (
-                                                        <Typography variant="body1 font-AfacadFlux" className="break-words">{msg.message}</Typography>
+                                                        <Typography className="connekt-message-text">{msg.message}</Typography>
                                                     )}
 
                                                     {
@@ -2943,7 +2957,7 @@ return (
                                                         )}
 
                                                         <Box className='flex gap-1'>
-                                                        <Typography variant="caption font-AfacadFlux" className="text-gray-400 block text-right">
+                                                        <Typography className="connekt-message-meta">
                                                             {msg.time}
                                                         </Typography>
 
@@ -3101,10 +3115,12 @@ return (
                                 )}
 
                                 {/* Emoji Picker Trigger Icon */}
-                                <button 
+                                <button
                                     type="button" 
                                     onClick={() => setIsEmojiPickerVisible(!isEmojiPickerVisible)} 
-                                    className="ml-1 mr-2">
+                                    className="connekt-composer-action connekt-composer-emoji"
+                                    aria-label="Open emoji picker"
+                                    title="Add emoji">
                                     😊 
                                 </button>
 
@@ -3119,6 +3135,7 @@ return (
                                     :
                                     (
                                         <textarea
+                                    className="connekt-message-input"
                                     placeholder="Your message"
                                     value={message}
                                     onChange={changeHandler}
@@ -3150,8 +3167,18 @@ return (
 
                                 <input type='file' hidden id='file' onChange={ chats[currEmailID]?.type==='Group' ? groupFileUploadHandler : fileUploadHandler }></input>
                                 <div
-                                    className="cursor-pointer mt-2 text-gray-500 mr-2"
+                                    className="connekt-composer-action cursor-pointer"
                                     onClick={() => document.getElementById('file').click()}
+                                    role="button"
+                                    tabIndex={0}
+                                    aria-label="Attach a file"
+                                    title="Attach a file"
+                                    onKeyDown={(event) => {
+                                        if (event.key === 'Enter' || event.key === ' ') {
+                                            event.preventDefault();
+                                            document.getElementById('file').click();
+                                        }
+                                    }}
                                 >
                                     <AttachFileOutlinedIcon className="text-xl" />
                                 </div>
@@ -3164,6 +3191,7 @@ return (
                                 )}
                                 <button
                                     type="submit"
+                                    className="connekt-send-button"
                                     aria-label="Send message"
                                     disabled={isSendingMessage || !message.trim() ||
                                         (chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in)}
