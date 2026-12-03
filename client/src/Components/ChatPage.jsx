@@ -932,8 +932,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     loadConversationHistory(
                         receiverEmailID,
                         null,
-                        'direct',
-                        receiverEmailID !== currEmailID
+                        'direct'
                     );
                      // Store the userName in chats if the email doesn't exist yet
                     setChats((prevChats) => {
@@ -960,10 +959,9 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const currentEmailHandler = (email) => {
         preserveScrollRef.current = null;
-        const conversationChanged = email !== currEmailID;
         setCurrEmailID(email);
         const conversationType = chats[email]?.type === 'Group' ? 'group' : 'direct';
-        loadConversationHistory(email, null, conversationType, conversationChanged);
+        loadConversationHistory(email, null, conversationType);
 
         if (isSmallScreen) {
             setShowChatList(false);  // Hide chat list on small screens when a chat is selected
@@ -973,11 +971,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const loadConversationHistory = async (
         conversationId,
         before = null,
-        knownConversationType = null,
-        forceRefresh = false
+        knownConversationType = null
     ) => {
         if (!conversationId) return;
-        if (!before && !forceRefresh && historyLoadedRef.current.has(conversationId)) return;
+        if (!before && historyLoadedRef.current.has(conversationId)) return;
         const conversationType = knownConversationType ||
             (chats[conversationId]?.type === 'Group' ? 'group' : 'direct');
         const requestKey = `${conversationType}:${conversationId}:${before || 'latest'}`;
