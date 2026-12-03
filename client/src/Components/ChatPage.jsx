@@ -2500,7 +2500,7 @@ return (
 
             {/* Left Side Chat List */}
             {(showChatList || !isSmallScreen) && (
-                <div className="connekt-chat-sidebar w-full min-w-[270px] sm:w-1/4 p-2 rounded-lg sm:mr-4 min-h-fit">
+                <div className="connekt-chat-sidebar">
                     <div className='connekt-chat-sidebar-tools flex justify-between items-center ml-2 mr-2'>
                         <Avatar src={myProfilePic.current} onClick={()=>{navigate(`/${emailId}/updateDetails`)}} className='cursor-pointer'/>
 
@@ -2525,10 +2525,10 @@ return (
                         
                     </div>
                     
-                    <form className="flex mb-4 " onSubmit={startChatHandler}>
+                    <form className="connekt-chat-search" onSubmit={startChatHandler}>
                         <TextField
                             id="standard-basic"
-                            placeholder="Search New User"
+                            placeholder="Find someone by email"
                             margin='dense'
                             slotProps={{
                                 input: {
@@ -2549,10 +2549,20 @@ return (
                             
                         />
                     </form>
-                    <div  className='flex justify-between pl-4 pr-4'>
-                        <p className="connekt-sidebar-heading">Messages</p>
+                    <div className="connekt-sidebar-section-heading">
+                        <div>
+                            <p className="connekt-sidebar-heading">Messages</p>
+                            <span>{Object.keys(chats || {}).length} conversations</span>
+                        </div>
                         <Tooltip title="Create Group" placement="right">
-                            <Button onClick={()=>{setopenGroupForm(true)}}> <GroupAddIcon/></Button>
+                            <Button
+                                className="connekt-new-group-button"
+                                aria-label="Create a group"
+                                onClick={() => setopenGroupForm(true)}
+                            >
+                                <GroupAddIcon />
+                                <span>New group</span>
+                            </Button>
                         </Tooltip>
 
                         <Dialog
@@ -2656,32 +2666,36 @@ return (
                                 : 0;
                             return timeB - timeA; // Newer messages first
                             })
-                            .map(([email, chat], index) => (
-                            <div
-                                key={index}
+                            .map(([email, chat]) => (
+                            <button
+                                type="button"
+                                key={email}
                                 onClick={() => currentEmailHandler(email)}
-                                className={`connekt-chat-item cursor-pointer p-2 rounded-lg transition duration-200 relative ${currEmailID === email ? 'connekt-chat-item-active' : ''}`}
+                                className={`connekt-chat-item ${currEmailID === email ? 'connekt-chat-item-active' : ''}`}
                                 aria-current={currEmailID === email ? 'true' : undefined}
                             >
-                                <div className="connekt-chat-item-title flex gap-3 items-center">
-                                <Avatar src={chat?.profilePhoto} />
-                                <p>{chat?.fullName}</p>
-                                </div>
-
-                                {chat.lastMessage && (
-                                <p className="connekt-chat-item-preview pl-14">
-                                    {chat.lastMessage?.message?.length > 10
-                                    ? chat.lastMessage?.message.substring(0, 10) + "..."
-                                    : chat.lastMessage?.message}{" "}
-                                    - {formatConversationTime(chat.lastMessage?.time)}
-                                </p>
-                                )}
-                                {chat.unreadMessages > 0 && (
-                                <div className="rounded-full bg-green-400 text-white z-10 absolute right-2 bottom-6 p-2 size-6 flex items-center justify-center">
-                                    {chat.unreadMessages}
-                                </div>
-                                )}
-                            </div>
+                                <Avatar className="connekt-chat-item-avatar" src={chat?.profilePhoto}>
+                                    {chat?.fullName?.[0]?.toUpperCase()}
+                                </Avatar>
+                                <span className="connekt-chat-item-content">
+                                    <span className="connekt-chat-item-heading">
+                                        <span className="connekt-chat-item-name">{chat?.fullName || 'Conversation'}</span>
+                                        <span className="connekt-chat-item-time">
+                                            {formatConversationTime(chat.lastMessage?.time)}
+                                        </span>
+                                    </span>
+                                    <span className="connekt-chat-item-preview-row">
+                                        <span className="connekt-chat-item-preview">
+                                            {chat.lastMessage?.message || 'Start a conversation'}
+                                        </span>
+                                        {chat.unreadMessages > 0 && (
+                                            <span className="connekt-chat-item-unread">
+                                                {chat.unreadMessages > 99 ? '99+' : chat.unreadMessages}
+                                            </span>
+                                        )}
+                                    </span>
+                                </span>
+                            </button>
                             ))}
                 </div>
             )}
