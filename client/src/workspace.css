@@ -1374,6 +1374,91 @@
   border-color: #334155;
 }
 
+.connekt-logout-dialog.MuiDialog-paper {
+  width: min(440px, calc(100% - 32px));
+  margin: 16px;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  border-radius: 18px !important;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(99, 102, 241, 0.12), transparent 42%),
+    #111827 !important;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.48) !important;
+}
+
+.connekt-logout-dialog .MuiDialogTitle-root {
+  padding: 22px 24px 8px;
+  color: #f8fafc;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.connekt-logout-dialog .MuiDialogContent-root {
+  padding: 6px 24px 14px;
+}
+
+.connekt-logout-dialog-copy.MuiTypography-root {
+  color: #e2e8f0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.connekt-logout-dialog-note {
+  margin: 12px 0 0;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.connekt-logout-dialog-actions.MuiDialogActions-root {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 20px 20px;
+}
+
+.connekt-logout-dialog-actions .MuiButton-root {
+  min-height: 38px;
+  border-radius: 10px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: none;
+}
+
+.connekt-logout-dialog-actions .MuiButton-text {
+  color: #aab6c9;
+}
+
+.connekt-logout-without-backup.MuiButton-root {
+  color: #fca5a5;
+}
+
+.connekt-logout-without-backup.MuiButton-root:hover {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.connekt-backup-and-logout.MuiButton-root {
+  background: #5b52dc;
+  box-shadow: none;
+}
+
+.connekt-backup-and-logout.MuiButton-root:hover {
+  background: #4f46c8;
+  box-shadow: none;
+}
+
+@media (max-width: 480px) {
+  .connekt-logout-dialog-actions.MuiDialogActions-root {
+    align-items: stretch;
+    flex-direction: column-reverse;
+  }
+
+  .connekt-logout-dialog-actions .MuiButton-root {
+    width: 100%;
+    margin: 0;
+  }
+}
+
 .connekt-profile {
   min-height: 100dvh !important;
   padding: 24px !important;

@@ -213,6 +213,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [isUploading, setIsUploading] = useState(false);
     const [loadDp, setloadDp] = useState(false);
     const [backup, setBackup] = useState(false);
+    const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
+    const [logoutInProgress, setLogoutInProgress] = useState(false);
     const searchUserInputRef = useRef(null);
 
     const showBrowserNotification = (title, body, tag) => {
@@ -2058,14 +2060,15 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     
             const data = await response.json();
 
-            if(data.success){
-               toast.success(`${data.message}`);
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Unable to back up chats');
             }
-            else{
-                toast.error(`${data.message}`);
-            }
+            toast.success(data.message || 'Chat list backed up');
+            return true;
         } catch (error) {
-            logClient('error', 'chat.logout.failed', { error });
+            logClient('error', 'chat.backup.failed', { error });
+            toast.error(error.message || 'Unable to back up chats');
+            return false;
         } finally{
             setBackup(false);
         }
@@ -2077,7 +2080,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         logOutHandler();
     };
 
-    const logOutHandlerFunction = async () => {
+    const requestLogout = async () => {
         try {
             const response = await authenticatedFetch(`${BackendUrl}/api/v1/logout`, {
                 method: 'POST'
@@ -2097,6 +2100,31 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             toast.error('Unable to log out. Please try again.');
         }
     }
+
+    const logOutHandlerFunction = () => {
+        setLogoutDialogOpen(true);
+    };
+
+    const logoutWithoutBackupHandler = async () => {
+        if (logoutInProgress || backup) return;
+        setLogoutInProgress(true);
+        try {
+            await requestLogout();
+        } finally {
+            setLogoutInProgress(false);
+        }
+    };
+
+    const backupAndLogoutHandler = async () => {
+        if (logoutInProgress || backup) return;
+        setLogoutInProgress(true);
+        try {
+            const backedUp = await backUpHandler();
+            if (backedUp) await requestLogout();
+        } finally {
+            setLogoutInProgress(false);
+        }
+    };
     useEffect(() => {
         if (socket) {
             socket.on('receiveMessage', (data) => {
@@ -2725,6 +2753,56 @@ return (
                             </button>
                         </div>
                     </div>
+
+                    <Dialog
+                        open={logoutDialogOpen}
+                        onClose={() => {
+                            if (!logoutInProgress) setLogoutDialogOpen(false);
+                        }}
+                        aria-labelledby="logout-dialog-title"
+                        aria-describedby="logout-dialog-description"
+                        PaperProps={{ className: 'connekt-logout-dialog' }}
+                    >
+                        <DialogTitle id="logout-dialog-title">Before you log out</DialogTitle>
+                        <DialogContent>
+                            <DialogContentText
+                                id="logout-dialog-description"
+                                className="connekt-logout-dialog-copy"
+                            >
+                                Your saved chat list can be permanently lost if you log out without backing it up.
+                            </DialogContentText>
+                            <p className="connekt-logout-dialog-note">
+                                Back up saves your conversation list and summaries to your account. Messages already
+                                stored in your account are not deleted when you log out.
+                            </p>
+                        </DialogContent>
+                        <DialogActions className="connekt-logout-dialog-actions">
+                            <Button
+                                onClick={() => setLogoutDialogOpen(false)}
+                                disabled={logoutInProgress}
+                            >
+                                Cancel
+                            </Button>
+                            <Button
+                                className="connekt-logout-without-backup"
+                                onClick={logoutWithoutBackupHandler}
+                                disabled={logoutInProgress || backup}
+                            >
+                                Log out anyway
+                            </Button>
+                            <Button
+                                variant="contained"
+                                className="connekt-backup-and-logout"
+                                onClick={backupAndLogoutHandler}
+                                disabled={logoutInProgress || backup}
+                                startIcon={logoutInProgress ? (
+                                    <CircularProgress size={16} color="inherit" />
+                                ) : <BackupIcon />}
+                            >
+                                Back up &amp; log out
+                            </Button>
+                        </DialogActions>
+                    </Dialog>
                 </div>
             )}
 
