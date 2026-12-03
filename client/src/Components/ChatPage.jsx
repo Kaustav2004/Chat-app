@@ -85,6 +85,29 @@ const formatMessageTime = (value) => {
         : '';
 };
 
+const formatMessageDateHeader = (value) => {
+    const date = parseDisplayDate(value);
+    if (!date) return '';
+
+    const now = new Date();
+    const dayDifference = Math.floor(
+        (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
+            Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / 86400000
+    );
+    if (dayDifference === 0) return 'Today';
+    if (dayDifference === 1) return 'Yesterday';
+    if (dayDifference > 1 && dayDifference < 7) {
+        return new Intl.DateTimeFormat('en', { weekday: 'long' }).format(date);
+    }
+
+    const day = date.getDate();
+    const suffix = day % 100 >= 11 && day % 100 <= 13
+        ? 'th'
+        : ({ 1: 'st', 2: 'nd', 3: 'rd' }[day % 10] || 'th');
+    const month = new Intl.DateTimeFormat('en', { month: 'long' }).format(date);
+    return `${day}${suffix} ${month} ${date.getFullYear()}`;
+};
+
 const formatConversationTime = (value) => {
     const date = parseDisplayDate(value);
     if (!date) return '';
@@ -2902,16 +2925,35 @@ return (
                                     <Typography className="py-4 text-center">Loading messages…</Typography>
                                 )}
                                 {chats[currEmailID]?.messages.length > 0 ? (
-                                    chats[currEmailID].messages.map((msg) => {
+                                    chats[currEmailID].messages.map((msg, index, messages) => {
                                         const isUserMessage = msg.side === 'me';
+                                        const messageDate = parseDisplayDate(msg.createdAt || msg.time);
+                                        const previousMessageDate = index > 0
+                                            ? parseDisplayDate(
+                                                messages[index - 1].createdAt || messages[index - 1].time
+                                            )
+                                            : null;
+                                        const startsNewDay = messageDate && (
+                                            !previousMessageDate ||
+                                            messageDate.getFullYear() !== previousMessageDate.getFullYear() ||
+                                            messageDate.getMonth() !== previousMessageDate.getMonth() ||
+                                            messageDate.getDate() !== previousMessageDate.getDate()
+                                        );
 
                                         return (
-                                            <Box
-                                                id={`message-${encodeURIComponent(String(msg.messageId))}`}
-                                                data-message-id={msg.messageId}
-                                                key={`${msg.messageId}`}
-                                                className={`connekt-message-row flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}
-                                            >
+                                            <React.Fragment key={`${msg.messageId}`}>
+                                                {startsNewDay && (
+                                                    <div className="my-4 flex justify-center">
+                                                        <span className="rounded-full bg-slate-700/80 px-3 py-1 text-xs text-slate-200 shadow-sm">
+                                                            {formatMessageDateHeader(messageDate)}
+                                                        </span>
+                                                    </div>
+                                                )}
+                                                <Box
+                                                    id={`message-${encodeURIComponent(String(msg.messageId))}`}
+                                                    data-message-id={msg.messageId}
+                                                    className={`connekt-message-row flex ${msg.type === 'AlertMessage' ? 'justify-center' : isUserMessage ? 'justify-end' : 'justify-start'} mb-2`}
+                                                >
                                                 <Box
                                                     className="connekt-message-stack"
                                                     onMouseEnter={(event) => showMessageActions(msg.messageId, event.currentTarget)}
@@ -3152,7 +3194,8 @@ return (
                                                         )}
                                                     </div>
                                                 </Popper>
-                                            </Box>
+                                                </Box>
+                                            </React.Fragment>
                                         );
                                     })
                                 ) : (
