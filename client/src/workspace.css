@@ -1442,7 +1442,7 @@
   background: #4f46e5 !important;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .connekt-chat {
     padding: 10px !important;
   }
@@ -1451,8 +1451,20 @@
     gap: 0;
   }
 
+  .connekt-chat-sidebar,
+  .connekt-chat-main {
+    width: 100%;
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+
   .connekt-chat-sidebar {
-    flex-basis: auto;
+    padding: 14px !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .connekt-chat-sidebar {
     min-width: 0 !important;
     padding: 12px !important;
   }

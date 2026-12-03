@@ -203,7 +203,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [profileDetails, setprofileDetails] = useState(false);
     const [profileSkeleton, setprofileSkeleton] = useState(false);
     const [userDetails, setuserDetails] = useState('');
-    const isSmallScreen = useMediaQuery('(max-width: 600px)');
+    const isSmallScreen = useMediaQuery('(max-width: 760px)');
     const emailInputRef = useRef(null);
     const [showImageFullscreen, setShowImageFullscreen] = useState(false);
     const [newMember, setnewMember] = useState('');
