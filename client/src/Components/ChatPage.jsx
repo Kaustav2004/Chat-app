@@ -81,7 +81,11 @@ const parseDisplayDate = (value) => {
 const formatMessageTime = (value) => {
     const date = parseDisplayDate(value);
     return date
-        ? new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date)
+        ? new Intl.DateTimeFormat('en-US', {
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true
+        }).format(date)
         : '';
 };
 
