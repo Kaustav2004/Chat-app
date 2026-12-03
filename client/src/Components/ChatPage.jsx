@@ -2508,46 +2508,8 @@ return (
                             </span>
                             <span className="connekt-sidebar-brand-copy">
                                 <span className="connekt-sidebar-brand-name">Connekt</span>
-                                <span className="connekt-sidebar-brand-tagline">Conversations that connect</span>
+                                <span className="connekt-sidebar-brand-tagline">Your space to connect</span>
                             </span>
-                        </div>
-
-                        <div className="connekt-sidebar-actions">
-                            <Tooltip title="Your profile" placement="bottom">
-                                <IconButton
-                                    className="connekt-sidebar-profile-button"
-                                    aria-label="Open your profile"
-                                    onClick={() => navigate(`/${emailId}/updateDetails`)}
-                                >
-                                    <Avatar
-                                        src={myProfilePic.current}
-                                        alt={myFullName.current || 'Your profile'}
-                                    >
-                                        {myFullName.current?.[0]?.toUpperCase() || emailId?.[0]?.toUpperCase()}
-                                    </Avatar>
-                                </IconButton>
-                            </Tooltip>
-                            <Tooltip title={backup ? 'Backing up chats' : 'Back up chats'} placement="bottom">
-                                <span>
-                                    <IconButton
-                                        className="connekt-sidebar-action"
-                                        aria-label={backup ? 'Backing up chats' : 'Back up chats'}
-                                        onClick={backUpHandler}
-                                        disabled={backup}
-                                    >
-                                        {backup ? <PublishIcon /> : <BackupIcon />}
-                                    </IconButton>
-                                </span>
-                            </Tooltip>
-                            <Tooltip title="Log out" placement="bottom">
-                                <IconButton
-                                    className="connekt-sidebar-action"
-                                    aria-label="Log out"
-                                    onClick={logOutHandlerFunction}
-                                >
-                                    <LogoutIcon />
-                                </IconButton>
-                            </Tooltip>
                         </div>
                     </div>
                     
@@ -2723,6 +2685,46 @@ return (
                                 </span>
                             </button>
                             ))}
+
+                    <div className="connekt-sidebar-account">
+                        <button
+                            type="button"
+                            className="connekt-sidebar-account-profile"
+                            aria-label="Manage your profile"
+                            onClick={() => navigate(`/${emailId}/updateDetails`)}
+                        >
+                            <Avatar
+                                src={myProfilePic.current}
+                                alt={myFullName.current || 'Your profile'}
+                            >
+                                {myFullName.current?.[0]?.toUpperCase() || emailId?.[0]?.toUpperCase()}
+                            </Avatar>
+                            <span className="connekt-sidebar-account-copy">
+                                <strong>{myFullName.current || 'Your profile'}</strong>
+                                <span>{emailId}</span>
+                            </span>
+                            <span className="connekt-sidebar-account-edit">Edit</span>
+                        </button>
+                        <div className="connekt-sidebar-account-actions">
+                            <button
+                                type="button"
+                                className="connekt-sidebar-account-action"
+                                onClick={backUpHandler}
+                                disabled={backup}
+                            >
+                                {backup ? <PublishIcon /> : <BackupIcon />}
+                                <span>{backup ? 'Backing up…' : 'Back up chats'}</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="connekt-sidebar-account-action is-logout"
+                                onClick={logOutHandlerFunction}
+                            >
+                                <LogoutIcon />
+                                <span>Log out</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
 
