@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useState,useRef } from 'react';
 import { io } from 'socket.io-client';
 import { Avatar, Box, Button, Container, TextField, Typography, IconButton,InputAdornment,Tooltip,List,ListItem,ListItemText,Backdrop,CircularProgress } from '@mui/material';
 import Popper from '@mui/material/Popper';
+import Skeleton from '@mui/material/Skeleton';
 import toast from 'react-hot-toast';
 import { useParams, useNavigate } from 'react-router-dom';
 import CloseIcon from '@mui/icons-material/Close';
@@ -2409,8 +2410,85 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     
     if(mainPageLoad){
         return (
-            <Box sx={{ display: 'flex' , justifyContent:'center', alignItems:'center'}} className='connekt-chat-loading h-screen'>
-                <CircularProgress />
+            <Box
+                className="connekt-chat-loading"
+                role="status"
+                aria-label="Loading your conversations"
+            >
+                <div className="connekt-loading-frame">
+                    <aside className="connekt-loading-sidebar">
+                        <div className="connekt-loading-brand">
+                            <div className="connekt-loading-brand-mark">C</div>
+                            <div>
+                                <p>Connekt</p>
+                                <span>Good conversations start here</span>
+                            </div>
+                        </div>
+
+                        <Skeleton className="connekt-loading-search" variant="rounded" animation="wave" />
+
+                        <div className="connekt-loading-section-title">
+                            <span>Your conversations</span>
+                            <Skeleton variant="rounded" animation="wave" width={28} height={18} />
+                        </div>
+
+                        {Array.from({ length: 5 }, (_, index) => (
+                            <div
+                                className={`connekt-loading-chat-row ${index === 0 ? 'is-active' : ''}`}
+                                key={index}
+                            >
+                                <Skeleton variant="circular" animation="wave" width={42} height={42} />
+                                <div className="connekt-loading-chat-copy">
+                                    <Skeleton variant="text" animation="wave" width={`${42 + (index % 3) * 12}%`} />
+                                    <Skeleton variant="text" animation="wave" width={`${58 + (index % 2) * 12}%`} />
+                                </div>
+                                {index === 1 && <span className="connekt-loading-unread" />}
+                            </div>
+                        ))}
+
+                        <div className="connekt-loading-sidebar-note">
+                            <span className="connekt-loading-live-dot" />
+                            <span>Syncing your conversations</span>
+                        </div>
+                    </aside>
+
+                    <main className="connekt-loading-main">
+                        <header className="connekt-loading-header">
+                            <Skeleton variant="circular" animation="wave" width={44} height={44} />
+                            <div className="connekt-loading-header-copy">
+                                <Skeleton variant="text" animation="wave" width={150} />
+                                <Skeleton variant="text" animation="wave" width={92} />
+                            </div>
+                            <div className="connekt-loading-connection">
+                                <span className="connekt-loading-live-dot" />
+                                Securely connecting
+                            </div>
+                        </header>
+
+                        <div className="connekt-loading-messages" aria-hidden="true">
+                            <div className="connekt-loading-day"><span>Today</span></div>
+                            <div className="connekt-loading-message is-incoming">
+                                <Skeleton variant="rounded" animation="wave" width={210} height={52} />
+                            </div>
+                            <div className="connekt-loading-message is-outgoing">
+                                <Skeleton variant="rounded" animation="wave" width={260} height={66} />
+                            </div>
+                            <div className="connekt-loading-message is-incoming">
+                                <Skeleton variant="rounded" animation="wave" width={168} height={48} />
+                            </div>
+                            <div className="connekt-loading-message is-outgoing">
+                                <Skeleton variant="rounded" animation="wave" width={196} height={52} />
+                            </div>
+                        </div>
+
+                        <div className="connekt-loading-composer">
+                            <Skeleton variant="circular" animation="wave" width={34} height={34} />
+                            <Skeleton variant="rounded" animation="wave" height={46} />
+                            <Skeleton variant="circular" animation="wave" width={38} height={38} />
+                        </div>
+                        <p className="connekt-loading-caption">Making space for a good conversation.</p>
+                    </main>
+                </div>
             </Box>
         )
     }
