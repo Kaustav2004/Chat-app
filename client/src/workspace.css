@@ -351,21 +351,25 @@
   }
 
   .connekt-loading-sidebar {
-    display: none;
+    display: flex;
+    min-height: 0;
+    padding: 22px 18px;
+    border-right: 0;
   }
 
   .connekt-loading-main {
-    padding: 0 16px 14px;
+    display: none;
   }
 }
 
 @media (max-width: 480px) {
-  .connekt-loading-main {
-    padding: 0 12px 12px;
+  .connekt-loading-sidebar {
+    gap: 18px;
+    padding: 20px 16px;
   }
 
-  .connekt-loading-connection {
-    font-size: 0;
+  .connekt-loading-chat-row {
+    min-height: 68px;
   }
 }
 
