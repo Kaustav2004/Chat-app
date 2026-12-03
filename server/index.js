@@ -8,9 +8,15 @@ import chatRoutes from './Routes/chatRoutes.js';
 import dotenv from 'dotenv';
 import User from './Models/User.js';
 import Group from './Models/Group.js';
+import Message from './Models/Message.js';
+import UndeliverdMessage from './Models/UndeliveredMessage.js';
 import authenticateSocket from './Middleware/authenticateSocket.js';
 import { registerSocketServer } from './Realtime.js';
-import { persistDirectMessage, persistGroupMessage } from './Services/messageStore.js';
+import {
+  makeDirectConversationId,
+  persistDirectMessage,
+  persistGroupMessage
+} from './Services/messageStore.js';
 import { healthCheck } from './Controllers/Health.js';
 import { log, logError } from './Util/logger.js';
 import { httpErrorHandler, requestLogging } from './Middleware/requestLogging.js';
@@ -209,11 +215,30 @@ io.on('connection', (socket) => {
     if (!messageId || typeof receiver !== 'string' || sender !== user.emailId) return;
 
     try {
-      const recipient = await User.findOne({ emailId: receiver }).select('emailId');
-      if (!recipient) return;
-      io.to(recipient.emailId).emit('updateMessage', {
-        messageId,
-        sender: user.emailId
+      const readMessageId = String(messageId);
+      const result = await Message.updateOne({
+        conversationType: 'direct',
+        conversationId: makeDirectConversationId(receiver, user.emailId),
+        senderId: receiver,
+        recipientId: user.emailId,
+        messageId: readMessageId
+      }, {
+        $set: { isSeen: true }
+      });
+      if (!result.matchedCount) return;
+
+      await UndeliverdMessage.updateOne({
+        senderId: receiver,
+        messageStoreId: user.emailId,
+        clientMessageId: readMessageId
+      }, {
+        $set: { isSeen: true }
+      });
+
+      io.to(receiver).emit('updateMessage', {
+        messageId: readMessageId,
+        sender: user.emailId,
+        conversationId: user.emailId
       });
     } catch (error) {
       logError('socket.read_receipt.failed', error, { requestId, socketId: socket.id });

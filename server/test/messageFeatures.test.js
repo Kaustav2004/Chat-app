@@ -2,16 +2,22 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import Group from '../Models/Group.js';
 import Message from '../Models/Message.js';
+import UndeliverdMessage from '../Models/UndeliveredMessage.js';
+import { acknowledgeUndeliveredMessages } from '../Controllers/Chat.js';
 import {
     searchConversationMessages,
     toggleMessageReaction
 } from '../Controllers/Messages.js';
+import { registerSocketServer } from '../Realtime.js';
 
 const originalGroupFindOne = Group.findOne;
 const originalMessageExists = Message.exists;
 const originalMessageFind = Message.find;
 const originalMessageFindOne = Message.findOne;
 const originalMessageFindOneAndUpdate = Message.findOneAndUpdate;
+const originalMessageUpdateOne = Message.updateOne;
+const originalDeliveryFind = UndeliverdMessage.find;
+const originalDeliveryUpdateMany = UndeliverdMessage.updateMany;
 const groupId = '507f1f77bcf86cd799439013';
 
 afterEach(() => {
@@ -20,6 +26,10 @@ afterEach(() => {
     Message.find = originalMessageFind;
     Message.findOne = originalMessageFindOne;
     Message.findOneAndUpdate = originalMessageFindOneAndUpdate;
+    Message.updateOne = originalMessageUpdateOne;
+    UndeliverdMessage.find = originalDeliveryFind;
+    UndeliverdMessage.updateMany = originalDeliveryUpdateMany;
+    registerSocketServer(undefined);
 });
 
 const responseFor = async (handler, body) => {
@@ -113,4 +123,50 @@ test('reaction toggling persists a single user reaction and returns the updated 
     assert.equal(response.statusCode, 200);
     assert.ok(Array.isArray(updatePipeline));
     assert.deepEqual(response.body.reactions, [{ userId: 'member@example.test', emoji: '👍' }]);
+});
+
+test('delivery acknowledgement persists and broadcasts the delivered status', async () => {
+    const deliveryId = '507f1f77bcf86cd799439099';
+    const delivery = {
+        senderId: 'sender@example.test',
+        clientMessageId: 'message-1'
+    };
+    const emittedEvents = [];
+    UndeliverdMessage.find = () => ({
+        select() {
+            return this;
+        },
+        lean: async () => [delivery]
+    });
+    UndeliverdMessage.updateMany = async () => ({ modifiedCount: 1 });
+    Message.updateOne = async (filter, update) => {
+        assert.deepEqual(filter, {
+            conversationType: 'direct',
+            senderId: delivery.senderId,
+            messageId: delivery.clientMessageId,
+            recipientId: 'member@example.test'
+        });
+        assert.ok(update.$set.deliveredAt instanceof Date);
+        return { matchedCount: 1 };
+    };
+    registerSocketServer({
+        to(room) {
+            return {
+                emit(event, payload) {
+                    emittedEvents.push({ room, event, payload });
+                }
+            };
+        }
+    });
+
+    const response = await responseFor(acknowledgeUndeliveredMessages, {
+        messageIds: [deliveryId]
+    });
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(emittedEvents.length, 1);
+    assert.equal(emittedEvents[0].room, delivery.senderId);
+    assert.equal(emittedEvents[0].event, 'messageDelivered');
+    assert.equal(emittedEvents[0].payload.conversationId, 'member@example.test');
+    assert.equal(emittedEvents[0].payload.messageId, delivery.clientMessageId);
 });

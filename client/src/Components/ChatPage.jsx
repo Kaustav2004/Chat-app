@@ -527,30 +527,32 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 const data = await response.json();
 
                 if(data.success){
-                    if(data.response){
-                       data.response.forEach(msg => {
-                        if(msg.isSeen){
-                            setChats((prevChats) => {
-                                const messages = prevChats[msg.messageStoreId]?.messages || [];
-                                const messageIndex = messages.findIndex((message) => message.messageId === msg.messageId);
-                                
-                                if (messageIndex !== -1) {
-                                    const updatedMessages = [...messages];
-                                    updatedMessages[messageIndex] = { ...updatedMessages[messageIndex], isSeen: true };
-                
-                                    return {
-                                        ...prevChats,
-                                        [msg.messageStoreId]: {
-                                            ...prevChats[msg.messageStoreId],
-                                            messages: updatedMessages
-                                        }
-                                    };
-                                }
-                                return prevChats;
-                            });
-                        }
-                       });
-                    }
+                    (data.response || []).forEach((msg) => {
+                        const messageId = String(msg.clientMessageId || msg.messageId);
+                        const isDelivered = Boolean(msg.isSeen) ||
+                            (Array.isArray(msg.receiverIds) && !msg.receiverIds.includes(msg.messageStoreId));
+                        if (!isDelivered) return;
+
+                        setChats((prevChats) => {
+                            const chat = prevChats[msg.messageStoreId];
+                            const messages = chat?.messages || [];
+                            const messageIndex = messages.findIndex(
+                                (item) => String(item.messageId) === messageId
+                            );
+                            if (messageIndex === -1) return prevChats;
+
+                            const updatedMessages = [...messages];
+                            updatedMessages[messageIndex] = {
+                                ...updatedMessages[messageIndex],
+                                ...(isDelivered ? { delivered: true } : {}),
+                                ...(msg.isSeen ? { isSeen: true } : {})
+                            };
+                            return {
+                                ...prevChats,
+                                [msg.messageStoreId]: { ...chat, messages: updatedMessages }
+                            };
+                        });
+                    });
                 }
             } catch (error) {
              logClient('error', 'chat.offline_status.fetch_failed', { error });
@@ -1104,6 +1106,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 time: storedMessage.time,
                 type: storedMessage.type,
                 isSeen: storedMessage.isSeen,
+                deliveredAt: storedMessage.deliveredAt,
                 createdAt: storedMessage.createdAt,
                 replyTo: storedMessage.replyTo,
                 reactions: storedMessage.reactions || [],
@@ -2409,33 +2412,43 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     }, [currEmailID])
     
     useEffect(() => {
-        if (socket) {
-            socket.on('updateMessage', (data) => {
-                setChats((prevChats) => {
-                    const messages = prevChats[data.sender]?.messages || [];
-                    const messageIndex = messages.findIndex((message) => message.messageId === data.messageId);
-                    
-                    if (messageIndex !== -1) {
-                        const updatedMessages = [...messages];
-                        updatedMessages[messageIndex] = { ...updatedMessages[messageIndex], isSeen: true };
-    
-                        return {
-                            ...prevChats,
-                            [data.sender]: {
-                                ...prevChats[data.sender],
-                                messages: updatedMessages
-                            }
-                        };
-                    }
-                    return prevChats;
+        if (!socket) return undefined;
+
+        const updateMessageStatus = (conversationId, messageId, status) => {
+            if (!conversationId || messageId === undefined || messageId === null) return;
+            setChats((previousChats) => {
+                const chat = previousChats[conversationId];
+                if (!chat) return previousChats;
+                let matched = false;
+                const messages = (chat.messages || []).map((item) => {
+                    if (String(item.messageId) !== String(messageId)) return item;
+                    matched = true;
+                    return { ...item, ...status };
                 });
+                if (!matched) return previousChats;
+                return {
+                    ...previousChats,
+                    [conversationId]: { ...chat, messages }
+                };
             });
-    
-            return () => {
-                socket.off('updateMessage');
-            };
-        }
-    }, [socket,chats,currEmailID]);
+        };
+        const handleMessageRead = (data) => {
+            updateMessageStatus(data.conversationId || data.sender, data.messageId, { isSeen: true });
+        };
+        const handleMessageDelivered = (data) => {
+            updateMessageStatus(data.conversationId, data.messageId, {
+                ...(data.deliveredAt ? { deliveredAt: data.deliveredAt } : {}),
+                delivered: true
+            });
+        };
+
+        socket.on('updateMessage', handleMessageRead);
+        socket.on('messageDelivered', handleMessageDelivered);
+        return () => {
+            socket.off('updateMessage', handleMessageRead);
+            socket.off('messageDelivered', handleMessageDelivered);
+        };
+    }, [socket]);
 
     useEffect(() => {
       if(socket){
@@ -3287,6 +3300,12 @@ return (
                                                                 fontSize="small"
                                                                 titleAccess="Read"
                                                                 sx={{ color: '#7abcfa' }}
+                                                            />
+                                                        ) : msg.deliveredAt || msg.delivered ? (
+                                                            <DoneAllOutlinedIcon
+                                                                fontSize="small"
+                                                                titleAccess="Delivered"
+                                                                sx={{ color: '#cdd1d4' }}
                                                             />
                                                         ) : (
                                                             <DoneIcon

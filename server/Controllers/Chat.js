@@ -743,17 +743,25 @@ export const acknowledgeUndeliveredMessages = async (req,res) => {
             { _id: { $in: ids }, receiverIds: receiverId },
             { $pull: { receiverIds: receiverId } }
         );
-        await Promise.all(deliveries.filter((delivery) => delivery.clientMessageId).map((delivery) =>
-            Message.updateOne(
+        const deliveredAt = new Date();
+        await Promise.all(deliveries.filter((delivery) => delivery.clientMessageId).map(async (delivery) => {
+            const result = await Message.updateOne(
                 {
                     conversationType: 'direct',
                     senderId: delivery.senderId,
                     messageId: delivery.clientMessageId,
                     recipientId: receiverId
                 },
-                { $set: { deliveredAt: new Date() } }
-            )
-        ));
+                { $set: { deliveredAt } }
+            );
+            if (result.matchedCount) {
+                emitToRoom(delivery.senderId, 'messageDelivered', {
+                    conversationId: receiverId,
+                    messageId: delivery.clientMessageId,
+                    deliveredAt
+                });
+            }
+        }));
 
         return res.status(200).json({ success: true });
     } catch (error) {
