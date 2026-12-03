@@ -2501,28 +2501,54 @@ return (
             {/* Left Side Chat List */}
             {(showChatList || !isSmallScreen) && (
                 <div className="connekt-chat-sidebar">
-                    <div className='connekt-chat-sidebar-tools flex justify-between items-center ml-2 mr-2'>
-                        <Avatar src={myProfilePic.current} onClick={()=>{navigate(`/${emailId}/updateDetails`)}} className='cursor-pointer'/>
+                    <div className="connekt-chat-sidebar-tools">
+                        <div className="connekt-sidebar-brand">
+                            <span className="connekt-sidebar-brand-mark" aria-hidden="true">
+                                <ForumOutlinedIcon />
+                            </span>
+                            <span className="connekt-sidebar-brand-copy">
+                                <span className="connekt-sidebar-brand-name">Connekt</span>
+                                <span className="connekt-sidebar-brand-tagline">Conversations that connect</span>
+                            </span>
+                        </div>
 
-                        <div className='flex gap-4'>
-                            {
-                                backup ? (
-                                    <Tooltip title="Backing up" placement="left">
-                                        <PublishIcon className='cursor-pointer'/>
-                                    </Tooltip>
-                                ):(
-                                 <Tooltip title="Back-Up Chats" placement="left">
-                                    <BackupIcon className='cursor-pointer' onClick={backUpHandler}/>
-                                </Tooltip>
-                                )
-                            }
-                            
-
-                            <Tooltip title="Log Out" placement="right">
-                                <LogoutIcon className='cursor-pointer' onClick={logOutHandlerFunction}/>
+                        <div className="connekt-sidebar-actions">
+                            <Tooltip title="Your profile" placement="bottom">
+                                <IconButton
+                                    className="connekt-sidebar-profile-button"
+                                    aria-label="Open your profile"
+                                    onClick={() => navigate(`/${emailId}/updateDetails`)}
+                                >
+                                    <Avatar
+                                        src={myProfilePic.current}
+                                        alt={myFullName.current || 'Your profile'}
+                                    >
+                                        {myFullName.current?.[0]?.toUpperCase() || emailId?.[0]?.toUpperCase()}
+                                    </Avatar>
+                                </IconButton>
+                            </Tooltip>
+                            <Tooltip title={backup ? 'Backing up chats' : 'Back up chats'} placement="bottom">
+                                <span>
+                                    <IconButton
+                                        className="connekt-sidebar-action"
+                                        aria-label={backup ? 'Backing up chats' : 'Back up chats'}
+                                        onClick={backUpHandler}
+                                        disabled={backup}
+                                    >
+                                        {backup ? <PublishIcon /> : <BackupIcon />}
+                                    </IconButton>
+                                </span>
+                            </Tooltip>
+                            <Tooltip title="Log out" placement="bottom">
+                                <IconButton
+                                    className="connekt-sidebar-action"
+                                    aria-label="Log out"
+                                    onClick={logOutHandlerFunction}
+                                >
+                                    <LogoutIcon />
+                                </IconButton>
                             </Tooltip>
                         </div>
-                        
                     </div>
                     
                     <form className="connekt-chat-search" onSubmit={startChatHandler}>
