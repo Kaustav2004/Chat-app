@@ -186,6 +186,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [historyPagination, setHistoryPagination] = useState({});
     const [historyLoading, setHistoryLoading] = useState({});
     const [currEmailID, setCurrEmailID] = useState('');
+    const currentMessages = chats[currEmailID]?.messages || [];
     const currEmailIDRef = useRef(currEmailID);
     currEmailIDRef.current = currEmailID;
     const [mainPageLoad, setmainPageLoad] = useState(false);
@@ -311,10 +312,22 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 });
                 const data = await response.json();
 
-                setChats((prevChats) => ({
-                    ...(prevChats || {}),
-                    ...(data.response.chats || {})
-                }));
+                setChats((prevChats) => {
+                    const updatedChats = { ...(prevChats || {}) };
+                    Object.entries(data.response.chats || {}).forEach(([conversationId, summary]) => {
+                        const existingChat = updatedChats[conversationId] || {};
+                        updatedChats[conversationId] = {
+                            ...existingChat,
+                            ...summary,
+                            messages: existingChat.messages || summary.messages || [],
+                            lastMessage: {
+                                ...(existingChat.lastMessage || {}),
+                                ...(summary.lastMessage || {})
+                            }
+                        };
+                    });
+                    return updatedChats;
+                });
                 // Update profile info
                 myFullName.current = data.response.fullName;
                 myProfilePic.current = data.response.profilePhoto;
@@ -2359,7 +2372,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     }, [socket, emailId]);
 
     useEffect( () => {     
-        if(currEmailID){
+        if (currEmailID && chats[currEmailID]) {
             if(chats[currEmailID].type===undefined || chats[currEmailID]?.type!=='Group'){
                 // socket.emit('status',{
                 //     sender: currEmailID,
@@ -3120,16 +3133,16 @@ return (
                                 }}
                                 className="connekt-chat-messages flex-1 overflow-y-auto p-4 mt-14 rounded-md"
                             >
-                                {historyLoading[currEmailID] && chats[currEmailID]?.messages?.length > 0 && (
+                                {historyLoading[currEmailID] && currentMessages.length > 0 && (
                                     <Typography className="py-2 text-center" role="status">
                                         Loading older messages…
                                     </Typography>
                                 )}
-                                {historyLoading[currEmailID] && !chats[currEmailID]?.messages?.length && (
+                                {historyLoading[currEmailID] && currentMessages.length === 0 && (
                                     <Typography className="py-4 text-center">Loading messages…</Typography>
                                 )}
-                                {chats[currEmailID]?.messages.length > 0 ? (
-                                    chats[currEmailID].messages.map((msg, index, messages) => {
+                                {currentMessages.length > 0 ? (
+                                    currentMessages.map((msg, index, messages) => {
                                         const isUserMessage = msg.side === 'me';
                                         const messageDate = parseDisplayDate(msg.createdAt || msg.time);
                                         const previousMessageDate = index > 0
