@@ -2443,7 +2443,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 role="status"
                 aria-label="Loading your conversations"
             >
-                <div className="connekt-loading-frame">
+                <div className={`connekt-loading-frame ${isSmallScreen ? 'is-mobile' : ''}`}>
                     <aside className="connekt-loading-sidebar">
                         <div className="connekt-loading-brand">
                             <div className="connekt-loading-brand-mark">C</div>
@@ -2480,6 +2480,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         </div>
                     </aside>
 
+                    {!isSmallScreen && (
                     <main className="connekt-loading-main">
                         <header className="connekt-loading-header">
                             <Skeleton variant="circular" animation="wave" width={44} height={44} />
@@ -2516,6 +2517,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         </div>
                         <p className="connekt-loading-caption">Making space for a good conversation.</p>
                     </main>
+                    )}
                 </div>
             </Box>
         )

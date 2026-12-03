@@ -86,6 +86,15 @@
   animation: connekt-loading-enter 500ms ease-out both;
 }
 
+.connekt-loading-frame.is-mobile {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.connekt-loading-frame.is-mobile .connekt-loading-sidebar {
+  width: 100%;
+  border-right: 0;
+}
+
 .connekt-loading-sidebar {
   display: flex;
   min-width: 0;
