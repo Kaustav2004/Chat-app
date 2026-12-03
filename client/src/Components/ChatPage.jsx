@@ -2434,7 +2434,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             socket.emit('joinRoom', { roomId });
         });
       }   
-    }, [socket,allRooms])
+    }, [socket, allRooms, emailId])
     
     if(mainPageLoad){
         return (
