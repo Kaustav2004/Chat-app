@@ -112,19 +112,22 @@ const persistCanonicalMessage = async (record) => {
 };
 
 export const persistDirectMessage = async ({ sender, recipientEmail, payload }) => {
-    sender = await resolveSender(sender);
     const content = normalizeMessage(payload);
-    if (typeof recipientEmail !== 'string' || !recipientEmail || recipientEmail === sender.emailId) {
+    if (typeof recipientEmail !== 'string' || !recipientEmail || recipientEmail === sender?.emailId) {
         throw new TypeError('A valid recipient is required');
     }
 
-    const recipient = await User.findOne({ emailId: recipientEmail }).select('emailId');
+    const [resolvedSender, recipient] = await Promise.all([
+        resolveSender(sender),
+        User.findOne({ emailId: recipientEmail }).select('emailId')
+    ]);
     if (!recipient) {
         const error = new Error('Recipient not found');
         error.statusCode = 404;
         throw error;
     }
 
+    sender = resolvedSender;
     const conversationId = makeDirectConversationId(sender.emailId, recipient.emailId);
     const replyTo = await normalizeReply(conversationId, payload.replyToMessageId);
     const record = {
@@ -179,22 +182,28 @@ export const persistDirectMessage = async ({ sender, recipientEmail, payload }) 
 };
 
 export const persistGroupMessage = async ({ sender, groupId, payload }) => {
-    sender = await resolveSender(sender);
     const content = normalizeMessage(payload);
     if (!mongoose.isValidObjectId(groupId)) {
         throw new TypeError('A valid group ID is required');
     }
+    if (!sender?.emailId) {
+        throw new TypeError('Authenticated sender is required');
+    }
 
-    const group = await Group.findOne({
-        _id: groupId,
-        members: sender.emailId
-    }).select('_id groupName');
+    const [resolvedSender, group] = await Promise.all([
+        resolveSender(sender),
+        Group.findOne({
+            _id: groupId,
+            members: sender?.emailId
+        }).select('_id groupName')
+    ]);
     if (!group) {
         const error = new Error('You are not a member of this group');
         error.statusCode = 403;
         throw error;
     }
 
+    sender = resolvedSender;
     const conversationId = makeGroupConversationId(group._id.toString());
     const replyTo = await normalizeReply(conversationId, payload.replyToMessageId);
     const persisted = await persistCanonicalMessage({

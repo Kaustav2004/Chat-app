@@ -16,6 +16,8 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle'; 
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import DoneIcon from '@mui/icons-material/Done';
 import DoneAllOutlinedIcon from '@mui/icons-material/DoneAllOutlined';
 import ReplyRoundedIcon from '@mui/icons-material/ReplyRounded';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
@@ -70,6 +72,41 @@ const messageTimestamp = (message) => {
     return Number.isNaN(timestamp) ? 0 : timestamp;
 };
 
+const parseDisplayDate = (value) => {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const formatMessageTime = (value) => {
+    const date = parseDisplayDate(value);
+    return date
+        ? new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date)
+        : '';
+};
+
+const formatConversationTime = (value) => {
+    const date = parseDisplayDate(value);
+    if (!date) return '';
+
+    const now = new Date();
+    const dayDifference = Math.floor(
+        (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
+            Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())) / 86400000
+    );
+    if (dayDifference === 0) return formatMessageTime(date);
+    if (dayDifference === 1) return 'Yesterday';
+    if (dayDifference > 1 && dayDifference < 7) {
+        return new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date);
+    }
+
+    return new Intl.DateTimeFormat(undefined, {
+        month: 'numeric',
+        day: 'numeric',
+        ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+    }).format(date);
+};
+
 const mergeMessages = (...messageLists) => {
     const uniqueMessages = new Map();
     messageLists.flat().forEach((message) => {
@@ -92,6 +129,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const historyLoadedRef = useRef(new Set());
     const preserveScrollRef = useRef(null);
     const previousVisibleMessagesRef = useRef({ conversationId: null, lastMessageId: null });
+    const messageSendQueueRef = useRef([]);
+    const isProcessingMessageQueueRef = useRef(false);
     const isNearBottomRef = useRef(true);
     const logoutHandledRef = useRef(false);
     const localStorageChats = getChatSummaries(emailId);
@@ -99,11 +138,9 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const myProfilePic = useRef('');
     const sentMessageIds = useRef(new Set());
     const receiveMessageIds = useRef(new Set());
-    const messageSendInProgressRef = useRef(false);
     const [socket, setSocket] = useState(null);
     const [receiverEmailID, setReceiverEmailID] = useState('');
     const [message, setMessage] = useState('');
-    const [isSendingMessage, setIsSendingMessage] = useState(false);
     const [replyTarget, setReplyTarget] = useState(null);
     const [reportTarget, setReportTarget] = useState(null);
     const [reportReason, setReportReason] = useState('spam');
@@ -121,6 +158,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [historyPagination, setHistoryPagination] = useState({});
     const [historyLoading, setHistoryLoading] = useState({});
     const [currEmailID, setCurrEmailID] = useState('');
+    const currEmailIDRef = useRef(currEmailID);
+    currEmailIDRef.current = currEmailID;
     const [mainPageLoad, setmainPageLoad] = useState(false);
     const [openGroupForm, setopenGroupForm] = useState(false);
     const [showChatList, setShowChatList] = useState(true);
@@ -742,132 +781,152 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         }
     };
 
-    const sendHandler = async (e) => {
-        e.preventDefault();
-        if (messageSendInProgressRef.current || !message.trim() || !currEmailID) return;
+    const processMessageSendQueue = async () => {
+        if (isProcessingMessageQueueRef.current) return;
+        isProcessingMessageQueueRef.current = true;
 
-        messageSendInProgressRef.current = true;
-        setIsSendingMessage(true);
-        const messageText = message;
-        const conversationId = currEmailID;
-        const messageId = createMessageId();
-        const timestamp = Date().split("GMT")[0].trim();
-
-        sentMessageIds.current.add(messageId);
         try {
-            await deliverDirectMessage({
-                messageId,
-                receiver: conversationId,
-                message: messageText,
-                time: timestamp,
-                type: 'text',
-                replyToMessageId: replyTarget?.messageId
-            });
-            setChats((prevChats) => {
-                const updatedChats = { ...prevChats };
-                if (!updatedChats[conversationId]) {
-                    updatedChats[conversationId] = { messages: [], lastMessage: {}, unreadMessages: 0, status: '' };
-                }
-                updatedChats[conversationId].messages ||= [];
+            while (messageSendQueueRef.current.length > 0) {
+                const queuedMessage = messageSendQueueRef.current.shift();
+                try {
+                    if (queuedMessage.conversationType === 'group') {
+                        await deliverGroupMessage(queuedMessage.payload);
+                    } else {
+                        await deliverDirectMessage(queuedMessage.payload);
+                    }
 
-                const messageExists = updatedChats[conversationId].messages.some(
-                    (msg) => String(msg.messageId) === messageId
-                );
-                if (!messageExists) {
-                    updatedChats[conversationId].messages.push({
-                        side: 'me',
-                        messageId,
-                        message: messageText,
-                        time: timestamp,
-                        type: 'text',
-                        isSeen: false,
-                        replyTo: replyTarget ? {
-                            messageId: replyTarget.messageId,
-                            senderName: replyTarget.senderName,
-                            message: replyTarget.message
-                        } : undefined
+                    setChats((previousChats) => {
+                        const currentChat = previousChats[queuedMessage.conversationId] || {
+                            messages: [],
+                            lastMessage: {},
+                            unreadMessages: 0
+                        };
+                        const messages = currentChat.messages || [];
+                        const messageExists = messages.some(
+                            (item) => String(item.messageId) === queuedMessage.messageId
+                        );
+                        const updatedMessages = messageExists
+                            ? messages.map((item) => String(item.messageId) === queuedMessage.messageId
+                                ? { ...item, sending: false }
+                                : item)
+                            : [...messages, { ...queuedMessage.optimisticMessage, sending: false }];
+                        const updatedChat = {
+                            ...currentChat,
+                            messages: updatedMessages,
+                            lastMessage: {
+                                side: 'me',
+                                message: queuedMessage.message,
+                                time: queuedMessage.timestamp
+                            }
+                        };
+
+                        if (queuedMessage.conversationType === 'group') {
+                            updatedChat.messageIds = new Set(currentChat.messageIds || []);
+                            updatedChat.messageIds.add(queuedMessage.messageId);
+                        }
+
+                        return {
+                            ...previousChats,
+                            [queuedMessage.conversationId]: updatedChat
+                        };
                     });
-                    updatedChats[conversationId].lastMessage = {
-                        side: 'me',
-                        message: messageText,
-                        time: timestamp
-                    };
+                } catch (error) {
+                    setChats((previousChats) => {
+                        const currentChat = previousChats[queuedMessage.conversationId];
+                        if (!currentChat) return previousChats;
+                        return {
+                            ...previousChats,
+                            [queuedMessage.conversationId]: {
+                                ...currentChat,
+                                messages: (currentChat.messages || []).filter(
+                                    (item) => String(item.messageId) !== queuedMessage.messageId
+                                )
+                            }
+                        };
+                    });
+                    if (currEmailIDRef.current === queuedMessage.conversationId) {
+                        setMessage((currentMessage) => currentMessage || queuedMessage.message);
+                    }
+                    toast.error(error.message || 'Message could not be sent. Please try again.');
+                    sentMessageIds.current.delete(queuedMessage.messageId);
                 }
-                return updatedChats;
-            });
-            setMessage('');
-            setReplyTarget(null);
-        } catch (error) {
-            toast.error(error.message || 'Message could not be sent. Please try again.');
-            sentMessageIds.current.delete(messageId);
+            }
         } finally {
-            messageSendInProgressRef.current = false;
-            setIsSendingMessage(false);
+            isProcessingMessageQueueRef.current = false;
         }
     };
 
-    const sendGroupMessage = async (e) => {
-        e.preventDefault();
-        if (messageSendInProgressRef.current || !message.trim() || !currEmailID) return;
+    const enqueueTextMessage = (event, conversationType) => {
+        event.preventDefault();
+        if (!message.trim() || !currEmailID) return;
+        if (conversationType === 'group' && !chats[currEmailID]?.in) return;
 
-        messageSendInProgressRef.current = true;
-        setIsSendingMessage(true);
         const messageText = message;
         const conversationId = currEmailID;
         const messageId = createMessageId();
         const timestamp = Date().split("GMT")[0].trim();
-
-        sentMessageIds.current.add(messageId);
-        try {
-            await deliverGroupMessage({
+        const replySnapshot = replyTarget ? {
+            messageId: replyTarget.messageId,
+            senderName: replyTarget.senderName,
+            message: replyTarget.message
+        } : undefined;
+        const optimisticMessage = {
+            side: 'me',
+            messageId,
+            message: messageText,
+            time: timestamp,
+            type: conversationType === 'group' ? 'Normal Message' : 'text',
+            isSeen: false,
+            sending: true,
+            replyTo: replySnapshot
+        };
+        const payload = conversationType === 'group'
+            ? {
                 messageId,
                 groupName: conversationId,
                 message: messageText,
                 time: timestamp,
                 type: 'Normal Message',
-                replyToMessageId: replyTarget?.messageId
-            });
-            setChats((prevChats) => {
-                const updatedChats = { ...prevChats };
-                if (!updatedChats[conversationId]) {
-                    updatedChats[conversationId] = { messages: [], lastMessage: {}, messageIds: new Set() };
+                replyToMessageId: replySnapshot?.messageId
+            }
+            : {
+                messageId,
+                receiver: conversationId,
+                message: messageText,
+                time: timestamp,
+                type: 'text',
+                replyToMessageId: replySnapshot?.messageId
+            };
+
+        sentMessageIds.current.add(messageId);
+        setChats((previousChats) => {
+            const currentChat = previousChats[conversationId] || { messages: [], lastMessage: {} };
+            const messages = currentChat.messages || [];
+            if (messages.some((item) => String(item.messageId) === messageId)) return previousChats;
+            return {
+                ...previousChats,
+                [conversationId]: {
+                    ...currentChat,
+                    messages: [...messages, optimisticMessage]
                 }
-                updatedChats[conversationId].messages ||= [];
-                updatedChats[conversationId].messageIds ||= new Set();
-                const messageExists = updatedChats[conversationId].messages.some(
-                    (item) => String(item.messageId) === messageId
-                );
-                if (!messageExists) {
-                    updatedChats[conversationId].messageIds.add(messageId);
-                    updatedChats[conversationId].messages.push({
-                        side: 'me',
-                        message: messageText,
-                        time: timestamp,
-                        messageId,
-                        replyTo: replyTarget ? {
-                            messageId: replyTarget.messageId,
-                            senderName: replyTarget.senderName,
-                            message: replyTarget.message
-                        } : undefined
-                    });
-                    updatedChats[conversationId].lastMessage = {
-                        side: 'me',
-                        message: messageText,
-                        time: timestamp
-                    };
-                }
-                return updatedChats;
-            });
-            setMessage('');
-            setReplyTarget(null);
-        } catch (error) {
-            toast.error(error.message || 'Group message could not be sent');
-            sentMessageIds.current.delete(messageId);
-        } finally {
-            messageSendInProgressRef.current = false;
-            setIsSendingMessage(false);
-        }
+            };
+        });
+        messageSendQueueRef.current.push({
+            conversationType,
+            conversationId,
+            messageId,
+            message: messageText,
+            timestamp,
+            optimisticMessage,
+            payload
+        });
+        setMessage('');
+        setReplyTarget(null);
+        void processMessageSendQueue();
     };
+
+    const sendHandler = (event) => enqueueTextMessage(event, 'direct');
+    const sendGroupMessage = (event) => enqueueTextMessage(event, 'group');
 
     const changeHandler = (e) => {
         const tempMessage=e.target.value;
@@ -2109,7 +2168,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 const messageId = String(data.messageId);
                 const isDuplicate = receiveMessageIds.current.has(messageId);
                 receiveMessageIds.current.add(messageId);
-                if (!isDuplicate) {
+                if (!isDuplicate && data.sender !== emailId) {
                     showBrowserNotification(
                         data.fullName || 'Group message',
                         data.message,
@@ -2509,7 +2568,7 @@ return (
                                     {chat.lastMessage?.message?.length > 10
                                     ? chat.lastMessage?.message.substring(0, 10) + "..."
                                     : chat.lastMessage?.message}{" "}
-                                    - {chat.lastMessage?.time}
+                                    - {formatConversationTime(chat.lastMessage?.time)}
                                 </p>
                                 )}
                                 {chat.unreadMessages > 0 && (
@@ -2771,7 +2830,7 @@ return (
                                                 className="block w-full border-b p-2 text-left hover:bg-gray-100"
                                             >
                                                 <span className="block text-xs text-gray-500">
-                                                    {result.senderName} · {result.time}
+                                                    {result.senderName} · {formatMessageTime(result.createdAt || result.time)}
                                                 </span>
                                                 <span>{result.message}</span>
                                             </button>
@@ -2955,15 +3014,28 @@ return (
 
                                                         <Box className='flex gap-1'>
                                                         <Typography className="connekt-message-meta">
-                                                            {msg.time}
+                                                            {formatMessageTime(msg.createdAt || msg.time)}
                                                         </Typography>
 
-                                                        { isUserMessage &&
+                                                        {isUserMessage && (msg.sending ? (
+                                                            <AccessTimeIcon
+                                                                fontSize="small"
+                                                                titleAccess="Sending"
+                                                                sx={{ color: '#cdd1d4' }}
+                                                            />
+                                                        ) : msg.isSeen ? (
                                                             <DoneAllOutlinedIcon
-                                                        sx={{
-                                                            color: msg.isSeen ? '#7abcfa' :'#cdd1d4'
-                                                        }}/>
-                                                        }
+                                                                fontSize="small"
+                                                                titleAccess="Read"
+                                                                sx={{ color: '#7abcfa' }}
+                                                            />
+                                                        ) : (
+                                                            <DoneIcon
+                                                                fontSize="small"
+                                                                titleAccess="Sent"
+                                                                sx={{ color: '#cdd1d4' }}
+                                                            />
+                                                        ))}
                                                     </Box>
                                                     </Box>
                                                     {Object.entries((msg.reactions || []).reduce((counts, reaction) => {
@@ -3136,8 +3208,8 @@ return (
                                     placeholder="Your message"
                                     value={message}
                                     onChange={changeHandler}
-                                    disabled={isSendingMessage ||
-                                        (chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in)}
+                                    disabled={chats[currEmailID]?.type === 'Group' &&
+                                        !chats[currEmailID]?.in}
                                     rows={1}
                                     style={{
                                         width: '100%',
@@ -3190,7 +3262,7 @@ return (
                                     type="submit"
                                     className="connekt-send-button"
                                     aria-label="Send message"
-                                    disabled={isSendingMessage || !message.trim() ||
+                                    disabled={!message.trim() ||
                                         (chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in)}
                                 >
                                     <SendRoundedIcon sx={{ color: 'primary.main' }} className='-rotate-45 ml-2 '/>
