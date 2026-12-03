@@ -47,7 +47,10 @@ const getChatSummaries = (emailId) => {
                 ...chat,
                 messages: [],
                 messageIds: new Set(),
-                lastMessage: chat?.lastMessage?.time ? { time: chat.lastMessage.time } : {}
+                lastMessage: {
+                    ...(chat?.lastMessage?.time ? { time: chat.lastMessage.time } : {}),
+                    ...(chat?.lastMessage?.createdAt ? { createdAt: chat.lastMessage.createdAt } : {})
+                }
             }
         ]));
     } catch (error) {
@@ -61,22 +64,66 @@ const toChatSummaries = (chats) => Object.fromEntries(
         const summary = { ...chat };
         delete summary.messages;
         delete summary.messageIds;
-        summary.lastMessage = summary.lastMessage?.time
-            ? { time: summary.lastMessage.time }
-            : {};
+        summary.lastMessage = {
+            ...(summary.lastMessage?.time ? { time: summary.lastMessage.time } : {}),
+            ...(summary.lastMessage?.createdAt ? { createdAt: summary.lastMessage.createdAt } : {})
+        };
         return [conversationId, summary];
     })
 );
 
-const messageTimestamp = (message) => {
-    const timestamp = Date.parse(message.createdAt || message.time || '');
-    return Number.isNaN(timestamp) ? 0 : timestamp;
+const parseTimestamp = (value) => {
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? null : value.getTime();
+    }
+    if (typeof value === 'number') {
+        return Number.isFinite(value) ? value : null;
+    }
+    if (typeof value !== 'string' || !value.trim()) return null;
+
+    const legacyDate = value.trim().match(
+        /^(?:[A-Za-z]{3}\s+)?([A-Za-z]{3})\s+(\d{1,2})\s+(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})$/
+    );
+    if (legacyDate) {
+        const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+            .indexOf(legacyDate[1]);
+        if (month === -1) return null;
+        const [, , day, year, hour, minute, second] = legacyDate;
+        const date = new Date(
+            Number(year),
+            month,
+            Number(day),
+            Number(hour),
+            Number(minute),
+            Number(second)
+        );
+        if (date.getFullYear() !== Number(year) ||
+            date.getMonth() !== month ||
+            date.getDate() !== Number(day) ||
+            date.getHours() !== Number(hour) ||
+            date.getMinutes() !== Number(minute) ||
+            date.getSeconds() !== Number(second)) {
+            return null;
+        }
+        return date.getTime();
+    }
+
+    const timestamp = Date.parse(value);
+    return Number.isNaN(timestamp) ? null : timestamp;
 };
 
+const messageTimestamp = (message) =>
+    parseTimestamp(message?.createdAt) ?? parseTimestamp(message?.time) ?? 0;
+
+const conversationTimestamp = (chat) =>
+    (chat?.messages || []).reduce(
+        (latest, message) => Math.max(latest, messageTimestamp(message)),
+        messageTimestamp(chat?.lastMessage)
+    );
+
 const parseDisplayDate = (value) => {
-    if (!value) return null;
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date;
+    const timestamp = parseTimestamp(value);
+    return timestamp === null ? null : new Date(timestamp);
 };
 
 const formatMessageTime = (value) => {
@@ -861,7 +908,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                             lastMessage: {
                                 side: 'me',
                                 message: queuedMessage.message,
-                                time: queuedMessage.timestamp
+                                time: queuedMessage.timestamp,
+                                createdAt: queuedMessage.optimisticMessage.createdAt
                             }
                         };
 
@@ -909,7 +957,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         const messageText = message;
         const conversationId = currEmailID;
         const messageId = createMessageId();
-        const timestamp = Date().split("GMT")[0].trim();
+        const timestamp = new Date().toISOString();
         const replySnapshot = replyTarget ? {
             messageId: replyTarget.messageId,
             senderName: replyTarget.senderName,
@@ -920,6 +968,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             messageId,
             message: messageText,
             time: timestamp,
+            createdAt: timestamp,
             type: conversationType === 'group' ? 'Normal Message' : 'text',
             isSeen: false,
             sending: true,
@@ -1129,7 +1178,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         ...currentChat,
                         messages,
                         lastMessage: latestMessage
-                            ? { message: latestMessage.message, time: latestMessage.time }
+                            ? {
+                                message: latestMessage.message,
+                                time: latestMessage.time,
+                                createdAt: latestMessage.createdAt
+                            }
                             : currentChat.lastMessage
                     }
                 };
@@ -1566,7 +1619,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     const data = await response.json();
                     
                     if(data.success){
-                        const timestamp = Date().split("GMT")[0].trim();
+                        const timestamp = new Date().toISOString();
 
                         await deliverGroupMessage({
                             messageId: createMessageId(),
@@ -1847,7 +1900,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 }
 
                 const messageId = createMessageId();
-                const timestamp = Date().split("GMT")[0].trim();
+                const timestamp = new Date().toISOString();
         
                 if (!sentMessageIds.current.has(messageId)) {
                     sentMessageIds.current.add(messageId);
@@ -1881,7 +1934,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 side: 'me',
                                 type: 'file',
                                 messageId: messageId,
-                                createdAt: new Date().toISOString(),
+                                createdAt: timestamp,
                                 message:  data.url,
                                 time: timestamp,
                                 isSeen: false
@@ -1890,7 +1943,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                             updatedChats[currEmailID].lastMessage = {
                                 side: 'me',
                                 message: message,
-                                time: timestamp
+                                time: timestamp,
+                                createdAt: timestamp
                             };
                         }
                         
@@ -1942,7 +1996,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 }
 
                 const messageId = createMessageId();
-                const timestamp = Date().split("GMT")[0].trim();
+                const timestamp = new Date().toISOString();
 
                 if (!sentMessageIds.current.has(messageId)) {
                     sentMessageIds.current.add(messageId);
@@ -1979,13 +2033,14 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 time: timestamp,
                                 type:'file',
                                 messageId: messageId,
-                                createdAt: new Date().toISOString(),
+                                createdAt: timestamp,
                             });
         
                             updatedChats[currEmailID].lastMessage = {
                                 side: 'me',
                                 message: data.url,
-                                time: timestamp
+                                time: timestamp,
+                                createdAt: timestamp
                             };
                         }
                         
@@ -2184,7 +2239,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     });
                     updatedChats[data.sender].lastMessage = {
                         message: data.message,
-                        time: data.time
+                        time: data.time,
+                        createdAt: data.createdAt
                     };
                     return updatedChats;
                 });
@@ -2271,7 +2327,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         reactions: data.reactions || [],
                         isDeleted: data.isDeleted || false
                     });
-                    groupChat.lastMessage = { message: data.message, time: data.time };
+                    groupChat.lastMessage = {
+                        message: data.message,
+                        time: data.time,
+                        createdAt: data.createdAt
+                    };
                     return updatedChats;
                 });
                 
@@ -2700,16 +2760,9 @@ return (
                         </div>
                     ) : chats &&
                         Object.entries(chats)
-                            .sort(([, chatA], [, chatB]) => {
-                            // Extract and parse the lastMessage time
-                            const timeA = chatA.lastMessage?.time
-                                ? Date.parse(chatA.lastMessage.time)
-                                : 0;
-                            const timeB = chatB.lastMessage?.time
-                                ? Date.parse(chatB.lastMessage.time)
-                                : 0;
-                            return timeB - timeA; // Newer messages first
-                            })
+                            .sort(([, chatA], [, chatB]) =>
+                                conversationTimestamp(chatB) - conversationTimestamp(chatA)
+                            )
                             .map(([email, chat]) => (
                             <button
                                 type="button"

@@ -833,9 +833,16 @@ export const saveChatSummaries = async (req, res) => {
                 sanitized[field] = value;
             }
         }
+        const lastMessage = {};
         if (typeof summary.lastMessage?.time === 'string') {
-            sanitized.lastMessage = { time: summary.lastMessage.time };
+            lastMessage.time = summary.lastMessage.time;
         }
+        if (typeof summary.lastMessage?.createdAt === 'string' &&
+            summary.lastMessage.createdAt.length <= 64 &&
+            !Number.isNaN(Date.parse(summary.lastMessage.createdAt))) {
+            lastMessage.createdAt = summary.lastMessage.createdAt;
+        }
+        if (Object.keys(lastMessage).length > 0) sanitized.lastMessage = lastMessage;
         sanitizedSummaries[conversationId] = sanitized;
     }
 
