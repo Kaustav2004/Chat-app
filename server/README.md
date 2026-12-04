@@ -68,9 +68,10 @@ directory.
 
 Direct and group message records are stored in the canonical `Message`
 collection and retrieved through the paginated conversation-history endpoint.
-User documents retain only chat summaries; the summary endpoint filters out
-message arrays and message text before storing them. Group documents do not
-embed messages.
+User documents retain only chat summaries; the client coalesces chat-list
+changes and automatically syncs at most once every 30 seconds. Pending changes
+are flushed before logout. The summary endpoint filters out message arrays and
+message text before storing them. Group documents do not embed messages.
 
 The authenticated chat API also supports conversation-scoped text search,
 server-validated reply snapshots, and one reaction per user per message.

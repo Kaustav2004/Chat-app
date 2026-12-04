@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState,useRef } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { io } from 'socket.io-client';
 import { Avatar, Box, Button, Container, TextField, Typography, IconButton,InputAdornment,Tooltip,List,ListItem,ListItemText,Backdrop,CircularProgress } from '@mui/material';
 import Popper from '@mui/material/Popper';
@@ -30,8 +30,6 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import AttachFileOutlinedIcon from '@mui/icons-material/AttachFileOutlined';
 import '@react-pdf-viewer/core/lib/styles/index.css';
 import PdfPreview from '../Util/PdfViewer';
-import BackupIcon from '@mui/icons-material/Backup';
-import PublishIcon from '@mui/icons-material/Publish';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
 import authenticatedFetch from '../Util/authenticatedFetch';
 import { createRequestId, logClient } from '../Util/logger';
@@ -121,6 +119,10 @@ const conversationTimestamp = (chat) =>
         messageTimestamp(chat?.lastMessage)
     );
 
+const CHAT_SUMMARY_SYNC_INTERVAL_MS = 30_000;
+const CHAT_SUMMARY_SYNC_INITIAL_DELAY_MS = 1_500;
+const CHAT_SUMMARY_SYNC_JITTER_MS = 5_000;
+
 const parseDisplayDate = (value) => {
     const timestamp = parseTimestamp(value);
     return timestamp === null ? null : new Date(timestamp);
@@ -208,6 +210,16 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const isProcessingMessageQueueRef = useRef(false);
     const isNearBottomRef = useRef(true);
     const logoutHandledRef = useRef(false);
+    const lastScheduledSummarySnapshotRef = useRef(null);
+    const chatSummarySyncRef = useRef({
+        pending: null,
+        timer: null,
+        inFlight: null,
+        retryCount: 0,
+        errorNotified: false,
+        nextSyncAt: 0
+    });
+    const flushChatSummarySyncRef = useRef(null);
     const localStorageChats = getChatSummaries(emailId);
     const myFullName = useRef('');
     const myProfilePic = useRef('');
@@ -230,6 +242,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         localStorage.getItem('chat-notifications-enabled') === 'true'
     );
     const [chats, setChats] = useState(localStorageChats);
+    const [chatSummariesReady, setChatSummariesReady] = useState(false);
     const [historyPagination, setHistoryPagination] = useState({});
     const [historyLoading, setHistoryLoading] = useState({});
     const [currEmailID, setCurrEmailID] = useState('');
@@ -260,7 +273,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [fullscreenFileUrl, setFullscreenFileUrl] = useState(null);
     const [isUploading, setIsUploading] = useState(false);
     const [loadDp, setloadDp] = useState(false);
-    const [backup, setBackup] = useState(false);
     const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
     const [logoutInProgress, setLogoutInProgress] = useState(false);
     const searchUserInputRef = useRef(null);
@@ -274,6 +286,96 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             notification.close();
         };
     };
+
+    const persistChatSummaries = useCallback(async (chatSummaries) => {
+        const response = await authenticatedFetch(`${BackendUrl}/api/v1/saveChatSummaries`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chatSummaries })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || 'Unable to sync chat list');
+        }
+    }, [BackendUrl]);
+
+    const schedulePendingSummarySync = useCallback(() => {
+        const sync = chatSummarySyncRef.current;
+        if (!sync.pending || sync.timer || sync.inFlight) return;
+
+        if (!sync.nextSyncAt) {
+            sync.nextSyncAt = Date.now() + CHAT_SUMMARY_SYNC_INITIAL_DELAY_MS +
+                Math.random() * CHAT_SUMMARY_SYNC_JITTER_MS;
+        }
+
+        sync.timer = window.setTimeout(() => {
+            sync.timer = null;
+            void flushChatSummarySyncRef.current?.();
+        }, Math.max(0, sync.nextSyncAt - Date.now()));
+    }, []);
+
+    const flushChatSummarySync = useCallback((force = false) => {
+        const sync = chatSummarySyncRef.current;
+        window.clearTimeout(sync.timer);
+        sync.timer = null;
+
+        if (sync.inFlight) {
+            if (!force) return sync.inFlight;
+            return sync.inFlight.then((succeeded) =>
+                succeeded && sync.pending ? flushChatSummarySyncRef.current?.(true) : succeeded
+            );
+        }
+        if (!sync.pending) return Promise.resolve(true);
+        if (!force && Date.now() < sync.nextSyncAt) {
+            schedulePendingSummarySync();
+            return Promise.resolve(true);
+        }
+
+        const attemptedSummaries = sync.pending;
+        sync.pending = null;
+        sync.nextSyncAt = Date.now() + CHAT_SUMMARY_SYNC_INTERVAL_MS +
+            Math.random() * CHAT_SUMMARY_SYNC_JITTER_MS;
+
+        sync.inFlight = (async () => {
+            try {
+                await persistChatSummaries(attemptedSummaries);
+                sync.retryCount = 0;
+                sync.errorNotified = false;
+                return true;
+            } catch (error) {
+                if (!localStorage.getItem('token')) {
+                    sync.pending = null;
+                    return false;
+                }
+                sync.pending = sync.pending || attemptedSummaries;
+                sync.retryCount += 1;
+                logClient('error', 'chat.summary_sync.failed', { error });
+                if (!sync.errorNotified) {
+                    toast.error('Chat list sync failed. Retrying automatically.');
+                    sync.errorNotified = true;
+                }
+                if (sync.retryCount <= 3) {
+                    schedulePendingSummarySync();
+                }
+                return false;
+            } finally {
+                sync.inFlight = null;
+                if (sync.pending && sync.retryCount <= 3) {
+                    schedulePendingSummarySync();
+                }
+            }
+        })();
+
+        return sync.inFlight;
+    }, [persistChatSummaries, schedulePendingSummarySync]);
+    flushChatSummarySyncRef.current = flushChatSummarySync;
+
+    const scheduleChatSummarySync = useCallback((chatSummaries) => {
+        const sync = chatSummarySyncRef.current;
+        sync.pending = chatSummaries;
+        sync.retryCount = 0;
+        schedulePendingSummarySync();
+    }, [schedulePendingSummarySync]);
 
     useEffect(() => {
         window.clearTimeout(messageActionsTimeoutRef.current);
@@ -358,6 +460,9 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     body: JSON.stringify({ emailId: emailId }),
                 });
                 const data = await response.json();
+                if (!response.ok || !data.success || !data.response) {
+                    throw new Error(data.message || 'Unable to load your account');
+                }
 
                 setChats((prevChats) => {
                     const updatedChats = { ...(prevChats || {}) };
@@ -442,6 +547,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 // }
                 
                 await fetchChatStatuses(chats || data.response.chats || {});
+                setChatSummariesReady(true);
 
             } catch (error) {
                 logClient('error', 'chat.account.load_failed', { error });
@@ -1273,6 +1379,30 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         const chatSummaries = toChatSummaries(chats);
         localStorage.setItem(`${emailId}`, JSON.stringify(chatSummaries));
     }, [chats, emailId])
+
+    useEffect(() => {
+        if (!chatSummariesReady) return undefined;
+
+        const chatSummaries = toChatSummaries(chats);
+        const snapshotKey = JSON.stringify([emailId, chatSummaries]);
+        if (snapshotKey === lastScheduledSummarySnapshotRef.current) return undefined;
+
+        lastScheduledSummarySnapshotRef.current = snapshotKey;
+        scheduleChatSummarySync(chatSummaries);
+        return undefined;
+    }, [chats, emailId, chatSummariesReady, scheduleChatSummarySync]);
+
+    useEffect(() => {
+        const retryPendingSync = () => {
+            const sync = chatSummarySyncRef.current;
+            if (!sync.pending || sync.inFlight) return;
+            sync.retryCount = 0;
+            void flushChatSummarySyncRef.current?.(true);
+        };
+
+        window.addEventListener('online', retryPendingSync);
+        return () => window.removeEventListener('online', retryPendingSync);
+    }, []);
 
     useEffect(() => {
         // If emailFromUrl exists, add it to the members list when the component mounts
@@ -2119,32 +2249,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             setloadDp(false);
     };
 
-    const backUpHandler = async () => {
-        setBackup(true);
-        try {
-            const chatSummaries = toChatSummaries(chats);
-            const response = await authenticatedFetch(`${BackendUrl}/api/v1/saveChatSummaries`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ chatSummaries })
-            });
-    
-            const data = await response.json();
-
-            if (!response.ok || !data.success) {
-                throw new Error(data.message || 'Unable to back up chats');
-            }
-            toast.success(data.message || 'Chat list backed up');
-            return true;
-        } catch (error) {
-            logClient('error', 'chat.backup.failed', { error });
-            toast.error(error.message || 'Unable to back up chats');
-            return false;
-        } finally{
-            setBackup(false);
-        }
-    }
-
     const finishLogoutHandler = () => {
         if (logoutHandledRef.current) return;
         logoutHandledRef.current = true;
@@ -2153,6 +2257,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const requestLogout = async () => {
         try {
+            if (!chatSummariesReady) {
+                toast.error('Your chat list is still loading. Please try again.');
+                return;
+            }
+            if (!await flushChatSummarySync(true)) return;
+
             const response = await authenticatedFetch(`${BackendUrl}/api/v1/logout`, {
                 method: 'POST'
             });
@@ -2176,22 +2286,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         setLogoutDialogOpen(true);
     };
 
-    const logoutWithoutBackupHandler = async () => {
-        if (logoutInProgress || backup) return;
+    const confirmLogoutHandler = async () => {
+        if (logoutInProgress) return;
         setLogoutInProgress(true);
         try {
             await requestLogout();
-        } finally {
-            setLogoutInProgress(false);
-        }
-    };
-
-    const backupAndLogoutHandler = async () => {
-        if (logoutInProgress || backup) return;
-        setLogoutInProgress(true);
-        try {
-            const backedUp = await backUpHandler();
-            if (backedUp) await requestLogout();
         } finally {
             setLogoutInProgress(false);
         }
@@ -2817,15 +2916,6 @@ return (
                         <div className="connekt-sidebar-account-actions">
                             <button
                                 type="button"
-                                className="connekt-sidebar-account-action"
-                                onClick={backUpHandler}
-                                disabled={backup}
-                            >
-                                {backup ? <PublishIcon /> : <BackupIcon />}
-                                <span>{backup ? 'Backing up…' : 'Back up chats'}</span>
-                            </button>
-                            <button
-                                type="button"
                                 className="connekt-sidebar-account-action is-logout"
                                 onClick={logOutHandlerFunction}
                             >
@@ -2844,18 +2934,14 @@ return (
                         aria-describedby="logout-dialog-description"
                         PaperProps={{ className: 'connekt-logout-dialog' }}
                     >
-                        <DialogTitle id="logout-dialog-title">Before you log out</DialogTitle>
+                        <DialogTitle id="logout-dialog-title">Log out?</DialogTitle>
                         <DialogContent>
                             <DialogContentText
                                 id="logout-dialog-description"
                                 className="connekt-logout-dialog-copy"
                             >
-                                Your saved chat list can be permanently lost if you log out without backing it up.
+                                Your conversation list syncs automatically to your account. Your messages are saved separately.
                             </DialogContentText>
-                            <p className="connekt-logout-dialog-note">
-                                Back up saves your conversation list and summaries to your account. Messages already
-                                stored in your account are not deleted when you log out.
-                            </p>
                         </DialogContent>
                         <DialogActions className="connekt-logout-dialog-actions">
                             <Button
@@ -2865,22 +2951,14 @@ return (
                                 Cancel
                             </Button>
                             <Button
-                                className="connekt-logout-without-backup"
-                                onClick={logoutWithoutBackupHandler}
-                                disabled={logoutInProgress || backup}
-                            >
-                                Log out anyway
-                            </Button>
-                            <Button
                                 variant="contained"
-                                className="connekt-backup-and-logout"
-                                onClick={backupAndLogoutHandler}
-                                disabled={logoutInProgress || backup}
+                                onClick={confirmLogoutHandler}
+                                disabled={logoutInProgress}
                                 startIcon={logoutInProgress ? (
                                     <CircularProgress size={16} color="inherit" />
-                                ) : <BackupIcon />}
+                                ) : <LogoutIcon />}
                             >
-                                Back up &amp; log out
+                                Log out
                             </Button>
                         </DialogActions>
                     </Dialog>

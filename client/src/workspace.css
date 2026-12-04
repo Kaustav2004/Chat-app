@@ -1402,13 +1402,6 @@
   line-height: 1.6;
 }
 
-.connekt-logout-dialog-note {
-  margin: 12px 0 0;
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
 .connekt-logout-dialog-actions.MuiDialogActions-root {
   flex-wrap: wrap;
   gap: 8px;
@@ -1428,20 +1421,12 @@
   color: #aab6c9;
 }
 
-.connekt-logout-without-backup.MuiButton-root {
-  color: #fca5a5;
-}
-
-.connekt-logout-without-backup.MuiButton-root:hover {
-  background: rgba(239, 68, 68, 0.1);
-}
-
-.connekt-backup-and-logout.MuiButton-root {
+.connekt-logout-dialog-actions .MuiButton-contained {
   background: #5b52dc;
   box-shadow: none;
 }
 
-.connekt-backup-and-logout.MuiButton-root:hover {
+.connekt-logout-dialog-actions .MuiButton-contained:hover {
   background: #4f46c8;
   box-shadow: none;
 }
