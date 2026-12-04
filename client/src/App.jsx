@@ -7,6 +7,7 @@ import { getEmailFromToken } from './Util/JwtDecode';
 import toast from 'react-hot-toast';
 import ResetPassword from './Components/ResetPassword';
 import { installGlobalErrorLogging } from './Util/logger';
+import { AUTH_SESSION_EXPIRED_EVENT } from './Util/authenticatedFetch';
 
 const App = () => {
   const infoEmail = getEmailFromToken();
@@ -31,11 +32,11 @@ const App = () => {
       localStorage.removeItem('token');
       setemailId('');
       navigate('/auth', { replace: true });
-      toast.error('Your session has expired. Please log in again.');
+      toast.error('Your session has expired or is no longer valid. Please log in again.');
     };
 
-    window.addEventListener('auth:expired', handleExpiredSession);
-    return () => window.removeEventListener('auth:expired', handleExpiredSession);
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, handleExpiredSession);
+    return () => window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, handleExpiredSession);
   }, [navigate]);
   
   return (

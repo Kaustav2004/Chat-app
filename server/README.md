@@ -52,6 +52,11 @@ JWT's 12-hour validity. Those routes reject missing, expired, invalid, or
 deleted-account tokens. Signup, login, OTP, and password reset routes remain
 public.
 
+The client redirects to login when an authenticated HTTP request returns 401
+or Socket.IO reports an expired or invalid session. It preserves the active
+conversation and unsent text draft in tab session storage for restoration after
+the user logs in again; an explicit logout clears those drafts.
+
 For account and group operations, the server uses the identity in the verified
 token and checks group membership or admin permissions where required. Do not
 trust an email or sender identity supplied in a request body.

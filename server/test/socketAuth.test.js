@@ -28,11 +28,13 @@ const attemptAuthentication = async (token) => {
 test('rejects a socket without a token', async () => {
     const { authError } = await attemptAuthentication();
     assert.equal(authError?.message, 'Authentication required');
+    assert.equal(authError?.data?.code, 'SESSION_INVALID');
 });
 
 test('rejects an invalid or expired token', async () => {
     const invalid = await attemptAuthentication('not-a-token');
     assert.equal(invalid.authError?.message, 'Invalid authentication token');
+    assert.equal(invalid.authError?.data?.code, 'SESSION_INVALID');
 
     const expiredToken = jwt.sign(
         { id: userId, email: emailId },
@@ -41,6 +43,7 @@ test('rejects an invalid or expired token', async () => {
     );
     const expired = await attemptAuthentication(expiredToken);
     assert.equal(expired.authError?.message, 'Invalid authentication token');
+    assert.equal(expired.authError?.data?.code, 'SESSION_EXPIRED');
 });
 
 test('rejects a token when its account email no longer matches', async () => {

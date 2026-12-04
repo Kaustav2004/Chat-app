@@ -31,10 +31,24 @@ import AttachFileOutlinedIcon from '@mui/icons-material/AttachFileOutlined';
 import '@react-pdf-viewer/core/lib/styles/index.css';
 import PdfPreview from '../Util/PdfViewer';
 import NotificationsActiveOutlinedIcon from '@mui/icons-material/NotificationsActiveOutlined';
-import authenticatedFetch from '../Util/authenticatedFetch';
+import authenticatedFetch, { notifySessionExpired } from '../Util/authenticatedFetch';
 import { createRequestId, logClient } from '../Util/logger';
 
 const createMessageId = () => globalThis.crypto.randomUUID();
+const getActiveConversationStorageKey = (emailId) => `chat-app:${emailId}:active-conversation`;
+const getMessageDraftStorageKey = (emailId, conversationId) =>
+    `chat-app:${emailId}:draft:${conversationId}`;
+
+const clearStoredChatDrafts = (emailId) => {
+    const activeConversationKey = getActiveConversationStorageKey(emailId);
+    const draftPrefix = `chat-app:${emailId}:draft:`;
+    for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
+        const key = sessionStorage.key(index);
+        if (key === activeConversationKey || key?.startsWith(draftPrefix)) {
+            sessionStorage.removeItem(key);
+        }
+    }
+};
 
 const getChatSummaries = (emailId) => {
     try {
@@ -207,9 +221,15 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const preserveScrollRef = useRef(null);
     const previousVisibleMessagesRef = useRef({ conversationId: null, lastMessageId: null });
     const messageSendQueueRef = useRef([]);
+    const messageRef = useRef('');
+    const draftRevisionRef = useRef(new Map());
     const isProcessingMessageQueueRef = useRef(false);
     const isNearBottomRef = useRef(true);
     const logoutHandledRef = useRef(false);
+    const logoutInProgressRef = useRef(false);
+    const activeConversationToRestoreRef = useRef(
+        sessionStorage.getItem(getActiveConversationStorageKey(emailId))
+    );
     const lastScheduledSummarySnapshotRef = useRef(null);
     const chatSummarySyncRef = useRef({
         pending: null,
@@ -249,6 +269,24 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const currentMessages = chats[currEmailID]?.messages || [];
     const currEmailIDRef = useRef(currEmailID);
     currEmailIDRef.current = currEmailID;
+    messageRef.current = message;
+    const setMessageDraft = useCallback((
+        draft,
+        conversationId = currEmailIDRef.current,
+        persist = true
+    ) => {
+        messageRef.current = draft;
+        setMessage(draft);
+        if (!conversationId) return;
+
+        if (persist) {
+            const revision = draftRevisionRef.current.get(conversationId) || 0;
+            draftRevisionRef.current.set(conversationId, revision + 1);
+            const key = getMessageDraftStorageKey(emailId, conversationId);
+            if (draft) sessionStorage.setItem(key, draft);
+            else sessionStorage.removeItem(key);
+        }
+    }, [emailId]);
     const [mainPageLoad, setmainPageLoad] = useState(false);
     const [openGroupForm, setopenGroupForm] = useState(false);
     const [showChatList, setShowChatList] = useState(true);
@@ -721,8 +759,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         });
         newSocket.on('disconnect', (reason) => {
             logClient('warn', 'socket.disconnected', { requestId: socketRequestId, reason });
-            if (reason === 'io server disconnect' && localStorage.getItem('token')) {
-                finishLogoutHandler();
+            if (reason === 'io server disconnect' &&
+                localStorage.getItem('token') &&
+                !logoutInProgressRef.current) {
+                notifySessionExpired();
                 return;
             }
             logClient('warn', 'socket.disconnected', { reason });
@@ -733,6 +773,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 requestId: socketRequestId,
                 message: err.message
             });
+            if (['SESSION_EXPIRED', 'SESSION_INVALID'].includes(err.data?.code)) {
+                newSocket.disconnect();
+                notifySessionExpired();
+            }
         });
     
         setSocket(newSocket); // Set the socket state
@@ -993,6 +1037,17 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         await deliverDirectMessage(queuedMessage.payload);
                     }
 
+                    const draftKey = getMessageDraftStorageKey(emailId, queuedMessage.conversationId);
+                    if ((draftRevisionRef.current.get(queuedMessage.conversationId) || 0) ===
+                        queuedMessage.draftRevision &&
+                        sessionStorage.getItem(draftKey) === queuedMessage.message) {
+                        sessionStorage.removeItem(draftKey);
+                        if (currEmailIDRef.current === queuedMessage.conversationId &&
+                            messageRef.current === queuedMessage.message) {
+                            setMessageDraft('', queuedMessage.conversationId, false);
+                        }
+                    }
+
                     setChats((previousChats) => {
                         const currentChat = previousChats[queuedMessage.conversationId] || {
                             messages: [],
@@ -1044,7 +1099,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         };
                     });
                     if (currEmailIDRef.current === queuedMessage.conversationId) {
-                        setMessage((currentMessage) => currentMessage || queuedMessage.message);
+                        setMessageDraft(
+                            messageRef.current || queuedMessage.message,
+                            queuedMessage.conversationId
+                        );
                     }
                     toast.error(error.message || 'Message could not be sent. Please try again.');
                     sentMessageIds.current.delete(queuedMessage.messageId);
@@ -1062,6 +1120,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
         const messageText = message;
         const conversationId = currEmailID;
+        const draftRevision = draftRevisionRef.current.get(conversationId) || 0;
         const messageId = createMessageId();
         const timestamp = new Date().toISOString();
         const replySnapshot = replyTarget ? {
@@ -1116,11 +1175,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             conversationId,
             messageId,
             message: messageText,
+            draftRevision,
             timestamp,
             optimisticMessage,
             payload
         });
-        setMessage('');
+        setMessageDraft('', conversationId, false);
         setReplyTarget(null);
         void processMessageSendQueue();
     };
@@ -1131,11 +1191,11 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const changeHandler = (e) => {
         const tempMessage=e.target.value;
         tempMessage.trim();
-        setMessage(tempMessage);
+        setMessageDraft(tempMessage);
     };
 
     const onEmojiClick = (emojiObject) => {
-        setMessage(prevMessage => prevMessage + emojiObject.emoji);
+        setMessageDraft(`${messageRef.current}${emojiObject.emoji}`);
     };
 
     const roomChangeHandler = (e) => {
@@ -1403,6 +1463,32 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         window.addEventListener('online', retryPendingSync);
         return () => window.removeEventListener('online', retryPendingSync);
     }, []);
+
+    useEffect(() => {
+        if (currEmailID) {
+            activeConversationToRestoreRef.current = null;
+            return;
+        }
+        if (!chatSummariesReady) return;
+
+        const savedConversationId = activeConversationToRestoreRef.current;
+        if (!savedConversationId) return;
+        activeConversationToRestoreRef.current = null;
+
+        if (chats[savedConversationId]) {
+            setCurrEmailID(savedConversationId);
+            if (isSmallScreen) setShowChatList(false);
+        } else {
+            sessionStorage.removeItem(getActiveConversationStorageKey(emailId));
+        }
+    }, [chatSummariesReady, chats, currEmailID, emailId, isSmallScreen]);
+
+    useEffect(() => {
+        if (!currEmailID) return;
+        sessionStorage.setItem(getActiveConversationStorageKey(emailId), currEmailID);
+        const draft = sessionStorage.getItem(getMessageDraftStorageKey(emailId, currEmailID)) || '';
+        setMessageDraft(draft, currEmailID, false);
+    }, [currEmailID, emailId, setMessageDraft]);
 
     useEffect(() => {
         // If emailFromUrl exists, add it to the members list when the component mounts
@@ -2079,7 +2165,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         }
                         
                         // Clear message input immediately after sending
-                        setMessage('');
+                        setMessageDraft('', currEmailID);
                         return updatedChats;
                     });
                 }
@@ -2268,11 +2354,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             });
             const result = await response.json();
             if (response.ok && result.success) {
+                clearStoredChatDrafts(emailId);
                 finishLogoutHandler();
                 return;
             }
             if (response.status === 401) {
-                finishLogoutHandler();
+                notifySessionExpired();
                 return;
             }
             toast.error(result.message || 'Unable to log out. Please try again.');
@@ -2288,10 +2375,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
 
     const confirmLogoutHandler = async () => {
         if (logoutInProgress) return;
+        logoutInProgressRef.current = true;
         setLogoutInProgress(true);
         try {
             await requestLogout();
         } finally {
+            logoutInProgressRef.current = false;
             setLogoutInProgress(false);
         }
     };

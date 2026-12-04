@@ -3,6 +3,12 @@ import User from '../Models/User.js';
 import { normalizeRequestId } from './requestLogging.js';
 import { log } from '../Util/logger.js';
 
+const createAuthError = (code, message) => {
+    const error = new Error(message);
+    error.data = { code };
+    return error;
+};
+
 const authenticateSocket = async (socket, next) => {
     socket.data.requestId = normalizeRequestId(socket.handshake.auth?.requestId);
     const token = socket.handshake.auth?.token;
@@ -11,7 +17,7 @@ const authenticateSocket = async (socket, next) => {
             requestId: socket.data.requestId,
             reason: 'missing_token'
         });
-        return next(new Error('Authentication required'));
+        return next(createAuthError('SESSION_INVALID', 'Authentication required'));
     }
 
     try {
@@ -21,7 +27,7 @@ const authenticateSocket = async (socket, next) => {
                 requestId: socket.data.requestId,
                 reason: 'invalid_token_payload'
             });
-            return next(new Error('Invalid authentication token'));
+            return next(createAuthError('SESSION_INVALID', 'Invalid authentication token'));
         }
 
         const user = await User.findById(payload.id).select('_id emailId fullName tokenVersion');
@@ -32,7 +38,7 @@ const authenticateSocket = async (socket, next) => {
                 requestId: socket.data.requestId,
                 reason: 'account_or_token_version_mismatch'
             });
-            return next(new Error('Invalid authentication token'));
+            return next(createAuthError('SESSION_INVALID', 'Invalid authentication token'));
         }
 
         socket.data.user = {
@@ -48,7 +54,10 @@ const authenticateSocket = async (socket, next) => {
             requestId: socket.data.requestId,
             reason: error.name === 'TokenExpiredError' ? 'expired_token' : 'token_verification_failed'
         });
-        return next(new Error('Invalid authentication token'));
+        return next(createAuthError(
+            error.name === 'TokenExpiredError' ? 'SESSION_EXPIRED' : 'SESSION_INVALID',
+            'Invalid authentication token'
+        ));
     }
 };
 
