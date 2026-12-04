@@ -285,6 +285,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [replyTarget, setReplyTarget] = useState(null);
     const [reportTarget, setReportTarget] = useState(null);
     const [reportReason, setReportReason] = useState('spam');
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [isDeletingMessage, setIsDeletingMessage] = useState(false);
     const [messageActionsAnchor, setMessageActionsAnchor] = useState(null);
     const messageActionsTimeoutRef = useRef(null);
     const [searchOpen, setSearchOpen] = useState(false);
@@ -1101,6 +1103,18 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
             logClient('error', 'chat.moderation.failed', { error, action });
             toast.error(error.message || 'Unable to complete moderation action');
             return false;
+        }
+    };
+
+    const confirmDeleteMessage = async () => {
+        if (!deleteTarget || isDeletingMessage) return;
+        setIsDeletingMessage(true);
+        try {
+            if (await moderateMessage(deleteTarget, 'delete')) {
+                setDeleteTarget(null);
+            }
+        } finally {
+            setIsDeletingMessage(false);
         }
     };
 
@@ -3756,9 +3770,7 @@ return (
                                                                 aria-label="Delete message"
                                                                 title="Delete"
                                                                 onClick={() => {
-                                                                    if (window.confirm('Delete this message for everyone?')) {
-                                                                        moderateMessage(msg, 'delete');
-                                                                    }
+                                                                    setDeleteTarget(msg);
                                                                     setMessageActionsAnchor(null);
                                                                 }}
                                                             >
@@ -3918,6 +3930,45 @@ return (
                                 </button>
                                 
                             </form>
+
+                            <Dialog
+                                open={Boolean(deleteTarget)}
+                                onClose={() => {
+                                    if (!isDeletingMessage) setDeleteTarget(null);
+                                }}
+                                aria-labelledby="delete-message-title"
+                                aria-describedby="delete-message-description"
+                                PaperProps={{ className: 'connekt-delete-dialog' }}
+                            >
+                                <DialogTitle id="delete-message-title">Delete message?</DialogTitle>
+                                <DialogContent>
+                                    <DialogContentText
+                                        id="delete-message-description"
+                                        className="connekt-delete-dialog-copy"
+                                    >
+                                        This message will be deleted for everyone. This action cannot be undone.
+                                    </DialogContentText>
+                                </DialogContent>
+                                <DialogActions className="connekt-delete-dialog-actions">
+                                    <Button
+                                        onClick={() => setDeleteTarget(null)}
+                                        disabled={isDeletingMessage}
+                                    >
+                                        Cancel
+                                    </Button>
+                                    <Button
+                                        color="error"
+                                        variant="contained"
+                                        onClick={confirmDeleteMessage}
+                                        disabled={isDeletingMessage || !deleteTarget}
+                                        startIcon={isDeletingMessage
+                                            ? <CircularProgress size={16} color="inherit" />
+                                            : <DeleteOutlineRoundedIcon />}
+                                    >
+                                        Delete for everyone
+                                    </Button>
+                                </DialogActions>
+                            </Dialog>
 
                             <Dialog
                                 open={Boolean(reportTarget)}

@@ -1241,6 +1241,21 @@
   color: #cbd5e1;
 }
 
+.connekt-delete-dialog-copy.MuiTypography-root {
+  color: #cbd5e1;
+}
+
+.connekt-delete-dialog-actions.MuiDialogActions-root {
+  gap: 8px;
+  padding: 8px 20px 18px;
+}
+
+.connekt-delete-dialog-actions .MuiButton-root {
+  border-radius: 9px;
+  font-weight: 650;
+  text-transform: none;
+}
+
 .connekt-report-reasons {
   display: grid;
   gap: 8px;
