@@ -1,10 +1,9 @@
 import { Avatar, CircularProgress, TextField, IconButton, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions, Typography } from '@mui/material';
 import React, { useState, useEffect } from 'react'
-import toast from 'react-hot-toast';
+import toast from '../Util/notifications';
 import { useNavigate } from 'react-router-dom';
 import { useParams } from 'react-router-dom';
 import CloseIcon from '@mui/icons-material/Close';
-import { useSnackbar } from 'notistack';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { Camera, User, Mail, Lock, Key, Trash2, ArrowLeft, Check, ShieldCheck, AlertTriangle } from 'lucide-react';
@@ -18,7 +17,6 @@ const UpdateProfile = ({ emailIdCurr }) => {
 
     const [loading, setloading] = useState(false);
     const [userData, setuserData] = useState('');
-    const { enqueueSnackbar } = useSnackbar();
     const [open, setOpen] = useState(false);
     const [loadDp, setloadDp] = useState(false);
     const [fullName, setFullName] = useState('');
@@ -81,10 +79,8 @@ const UpdateProfile = ({ emailIdCurr }) => {
                     profilePic: data.response
                 }));
 
-                enqueueSnackbar('Profile picture updated!', { variant: 'success' });
-
             } catch (error) {
-                enqueueSnackbar(error.message || 'Image upload failed', { variant: 'error' });
+                toast.error(error.message || 'Image upload failed');
             }
 
             setloadDp(false);
@@ -108,7 +104,7 @@ const UpdateProfile = ({ emailIdCurr }) => {
                 localStorage.removeItem(emailId);
                 localStorage.removeItem('token');
                 setOpen(false);
-                enqueueSnackbar('Account deleted!', { variant: 'warning' });
+                toast.success('Account deleted');
                 navigate('/auth');
             }
         } catch (error) {
@@ -131,10 +127,10 @@ const UpdateProfile = ({ emailIdCurr }) => {
             const data = await response.json();
 
             if (data.success) {
-                enqueueSnackbar('Name Updated', { variant: 'success' });
+                toast.success('Name updated');
             }
             else {
-                enqueueSnackbar('Try again', { variant: 'error' });
+                toast.error('Try again');
             }
         } catch (error) {
             logClient('error', 'profile.image_upload.failed', { error });
@@ -156,19 +152,19 @@ const UpdateProfile = ({ emailIdCurr }) => {
         const specialCharPattern = /[!@#$%^&*(),.?":{}|<>]/;
 
         if (!minLengthPattern.test(newPass)) {
-            enqueueSnackbar('Password must be at least 8 characters long', { variant: 'error' });
+            toast.error('Password must be at least 8 characters long');
             return;
         }
         if (!uppercasePattern.test(newPass)) {
-            enqueueSnackbar('Password must contain at least one uppercase letter.', { variant: 'error' });
+            toast.error('Password must contain at least one uppercase letter.');
             return;
         }
         if (!numberPattern.test(newPass)) {
-            enqueueSnackbar('Password must contain at least one number.', { variant: 'error' });
+            toast.error('Password must contain at least one number.');
             return;
         }
         if (!specialCharPattern.test(newPass)) {
-            enqueueSnackbar('Password must contain at least one special character.', { variant: 'error' });
+            toast.error('Password must contain at least one special character.');
             return;
         }
         try {
@@ -185,10 +181,10 @@ const UpdateProfile = ({ emailIdCurr }) => {
             const data = await response.json();
 
             if (data.success) {
-                enqueueSnackbar('Password Updated', { variant: 'success' });
+                toast.success('Password updated');
             }
             else {
-                enqueueSnackbar(`${data.message}`, { variant: 'error' });
+                toast.error(`${data.message}`);
             }
         } catch (error) {
             logClient('error', 'profile.load.failed', { error });

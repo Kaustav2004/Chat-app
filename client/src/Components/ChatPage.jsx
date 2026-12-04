@@ -3,7 +3,7 @@ import { io } from 'socket.io-client';
 import { Avatar, Box, Button, Container, TextField, Typography, IconButton,InputAdornment,Tooltip,List,ListItem,ListItemText,Backdrop,CircularProgress } from '@mui/material';
 import Popper from '@mui/material/Popper';
 import Skeleton from '@mui/material/Skeleton';
-import toast from 'react-hot-toast';
+import toast from '../Util/notifications';
 import { useParams, useNavigate } from 'react-router-dom';
 import CloseIcon from '@mui/icons-material/Close';
 import { useMediaQuery } from '@mui/material';
@@ -885,7 +885,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         if (notificationsEnabled) {
             setNotificationsEnabled(false);
             localStorage.setItem('chat-notifications-enabled', 'false');
-            toast.success('Browser notifications disabled');
             return;
         }
         if (!('Notification' in window)) {
@@ -899,7 +898,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         setNotificationsEnabled(enabled);
         localStorage.setItem('chat-notifications-enabled', String(enabled));
         if (!enabled) toast.error('Allow notifications in your browser settings to enable them');
-        else toast.success('Browser notifications enabled');
     };
 
     const searchMessages = async (event) => {
@@ -1055,7 +1053,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 messageId: targetMessageId
             }));
             setEditingMessage(null);
-            toast.success('Message edited');
         } catch (error) {
             logClient('error', 'chat.message_edit.failed', { error });
             toast.error(error.message || 'Unable to edit message');
@@ -1097,7 +1094,6 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     )
                 }
             }));
-            toast.success('Message deleted');
             return true;
         } catch (error) {
             logClient('error', 'chat.moderation.failed', { error, action });
@@ -2425,10 +2421,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                     profilePic:data.response
                 }));
 
-                enqueueSnackbar('Profile picture updated!', { variant: 'success' });
-
             } catch (error) {
-                enqueueSnackbar(error.message || 'Image upload failed', { variant: 'error' });
+                toast.error(error.message || 'Image upload failed');
             }
         } else {
             setloadDp(false);

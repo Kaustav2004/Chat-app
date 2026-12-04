@@ -4,7 +4,7 @@ import { Route,Routes,useNavigate,Navigate } from 'react-router-dom';
 import ChatPage from './Components/ChatPage';
 import UpdateProfile from './Components/UpdateProfile';
 import { getEmailFromToken } from './Util/JwtDecode';
-import toast from 'react-hot-toast';
+import toast from './Util/notifications';
 import ResetPassword from './Components/ResetPassword';
 import { installGlobalErrorLogging } from './Util/logger';
 import { AUTH_SESSION_EXPIRED_EVENT } from './Util/authenticatedFetch';
@@ -19,7 +19,6 @@ const App = () => {
     localStorage.removeItem(`${emailId}`);
     navigate('/auth');
     setemailId('');
-    toast.success('LogOut Successfully');
   }
   useEffect(() => {
     const response = getEmailFromToken();

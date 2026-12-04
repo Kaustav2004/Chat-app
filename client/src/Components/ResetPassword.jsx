@@ -1,11 +1,10 @@
 import React, { useState } from 'react'
 import { TextField, Button, Box, IconButton, Typography } from '@mui/material';
 import { useNavigate, useParams } from 'react-router-dom';
-import toast from 'react-hot-toast';
+import toast from '../Util/notifications';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff';
 import { useLocation } from "react-router-dom";
-import { useSnackbar } from 'notistack';
 import { Mail, Lock, ArrowLeft, Key, ShieldCheck, X, Check } from 'lucide-react';
 import { apiFetch, logClient } from '../Util/logger';
 
@@ -13,7 +12,6 @@ const ResetPassword = () => {
     const BackendUrl = import.meta.env.VITE_BASE_URL;
     const {type} = useParams();
     let token='';
-    const { enqueueSnackbar } = useSnackbar();
     const navigate = useNavigate();
     if(type==='Newpass'){
         const location = useLocation();
@@ -118,19 +116,19 @@ const ResetPassword = () => {
 
         // Check if the password meets all criteria
         if (!minLengthPattern.test(pass)) {
-            enqueueSnackbar('Password must be at least 8 characters long', { variant: 'error' });
+            toast.error('Password must be at least 8 characters long');
             return;
         }
         if (!uppercasePattern.test(pass)) {
-            enqueueSnackbar('Password must contain at least one uppercase letter.', { variant: 'error' });
+            toast.error('Password must contain at least one uppercase letter.');
             return;
         }
         if (!numberPattern.test(pass)) {
-            enqueueSnackbar('Password must contain at least one number.', { variant: 'error' });
+            toast.error('Password must contain at least one number.');
             return;
         }
         if (!specialCharPattern.test(pass)) {
-            enqueueSnackbar('Password must contain at least one special character.', { variant: 'error' });
+            toast.error('Password must contain at least one special character.');
             return;
         }
         
