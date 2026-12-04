@@ -45,10 +45,12 @@ the `gmail.send` sensitive scope may require Google's OAuth verification.
 
 ## API authentication
 
-Login returns a signed JWT. The client must send it on chat and profile API
-requests as `Authorization: Bearer <token>`. Those routes reject missing,
-expired, invalid, or deleted-account tokens. Signup, login, OTP, and password
-reset routes remain public.
+Login returns a signed JWT that expires 12 hours after it is issued. The client
+must send it on chat and profile API requests as `Authorization: Bearer <token>`.
+The login cookie is configured for three days, but that does not extend the
+JWT's 12-hour validity. Those routes reject missing, expired, invalid, or
+deleted-account tokens. Signup, login, OTP, and password reset routes remain
+public.
 
 For account and group operations, the server uses the identity in the verified
 token and checks group membership or admin permissions where required. Do not

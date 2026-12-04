@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import AuthPage from './Components/AuthPage';
 import { Route,Routes,useNavigate,Navigate } from 'react-router-dom';
 import ChatPage from './Components/ChatPage';
@@ -25,6 +25,18 @@ const App = () => {
     setemailId(response);
   }, [])
   useEffect(() => installGlobalErrorLogging(), []);
+  useEffect(() => {
+    const handleExpiredSession = () => {
+      if (!localStorage.getItem('token')) return;
+      localStorage.removeItem('token');
+      setemailId('');
+      navigate('/auth', { replace: true });
+      toast.error('Your session has expired. Please log in again.');
+    };
+
+    window.addEventListener('auth:expired', handleExpiredSession);
+    return () => window.removeEventListener('auth:expired', handleExpiredSession);
+  }, [navigate]);
   
   return (
       

@@ -1,6 +1,6 @@
 import { apiFetch } from './logger.js';
 
-const authenticatedFetch = (input, init = {}) => {
+const authenticatedFetch = async (input, init = {}) => {
     const token = localStorage.getItem('token');
     const headers = new Headers(init.headers);
 
@@ -8,7 +8,14 @@ const authenticatedFetch = (input, init = {}) => {
         headers.set('Authorization', `Bearer ${token}`);
     }
 
-    return apiFetch(input, { ...init, headers });
+    const response = await apiFetch(input, { ...init, headers });
+    const requestUrl = new URL(input, globalThis.location?.origin || 'http://localhost');
+
+    if (token && response.status === 401 && !requestUrl.pathname.endsWith('/logout')) {
+        window.dispatchEvent(new Event('auth:expired'));
+    }
+
+    return response;
 };
 
 export default authenticatedFetch;
