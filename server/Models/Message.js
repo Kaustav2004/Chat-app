@@ -54,6 +54,7 @@ const messageSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    editedAt: Date,
     deletedAt: Date,
     deletedBy: String,
     isSeen: {

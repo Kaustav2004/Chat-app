@@ -198,6 +198,7 @@ io.on('connection', (socket) => {
           fullName: user.fullName,
           isSeen: result.message.isSeen,
           createdAt: result.message.createdAt,
+          editedAt: result.message.editedAt,
           deliveryId: result.deliveryId,
           replyTo: result.message.replyTo,
           reactions: result.message.reactions || [],

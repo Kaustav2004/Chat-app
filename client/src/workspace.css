@@ -1093,6 +1093,11 @@
   text-align: right;
 }
 
+.connekt-message-edited {
+  margin-left: 6px;
+  font-style: italic;
+}
+
 .connekt-message-meta + .MuiSvgIcon-root {
   width: 15px;
   height: 15px;
@@ -1202,6 +1207,14 @@
 
 .connekt-reply-composer > div > div:last-child {
   color: #e2e8f0;
+}
+
+.connekt-edit-composer {
+  border-left-color: #fbbf24;
+}
+
+.connekt-edit-composer > div > div:first-child {
+  color: #fcd34d;
 }
 
 .connekt-reply-dismiss {

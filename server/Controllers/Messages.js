@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import Message from '../Models/Message.js';
 import MessageReport from '../Models/MessageReport.js';
 import Group from '../Models/Group.js';
+import UndeliverdMessage from '../Models/UndeliveredMessage.js';
 import {
     IdempotencyConflictError,
     makeDirectConversationId,
@@ -23,6 +24,7 @@ const directEventPayload = (message, deliveryId) => ({
     fullName: message.senderName,
     isSeen: message.isSeen,
     createdAt: message.createdAt,
+    editedAt: message.editedAt,
     deliveryId,
     replyTo: message.replyTo,
     reactions: message.reactions || [],
@@ -38,6 +40,7 @@ const groupEventPayload = (message, groupId) => ({
     type: message.type,
     fullName: message.senderName,
     createdAt: message.createdAt,
+    editedAt: message.editedAt,
     groupName: groupId,
     replyTo: message.replyTo,
     reactions: message.reactions || [],
@@ -201,7 +204,7 @@ export const searchConversationMessages = async (req, res) => {
         }, { score: { $meta: 'textScore' } })
             .sort({ score: { $meta: 'textScore' }, createdAt: -1 })
             .limit(30)
-            .select('messageId senderId senderName message time type createdAt')
+            .select('messageId senderId senderName message time type createdAt editedAt')
             .lean();
         return res.status(200).json({ success: true, messages });
     } catch (error) {
@@ -296,6 +299,75 @@ export const toggleMessageReaction = async (req, res) => {
         }
         logError('message.reaction_update_failed', error, { requestId: req.requestId });
         return res.status(500).json({ success: false, message: 'Unable to update reaction' });
+    }
+};
+
+export const editMessage = async (req, res) => {
+    const { conversationType, conversationId, messageId, message: rawMessage } = req.body || {};
+    const message = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+    if (typeof messageId !== 'string' || !messageId || messageId.length > 128 ||
+        !message || message.length > 10000) {
+        return res.status(400).json({
+            success: false,
+            message: 'Enter a valid message (1-10,000 characters)'
+        });
+    }
+
+    try {
+        const authorized = await authorizeConversation(req, conversationType, conversationId);
+        const canonicalId = typeof authorized === 'string' ? authorized : authorized.conversationId;
+        const existing = await Message.findOne({ conversationId: canonicalId, messageId }).lean();
+        if (!existing) {
+            return res.status(404).json({ success: false, message: 'Message not found' });
+        }
+        if (existing.senderId !== req.auth.emailId) {
+            return res.status(403).json({ success: false, message: 'Only the sender can edit this message' });
+        }
+        if (existing.isDeleted) {
+            return res.status(400).json({ success: false, message: 'Deleted messages cannot be edited' });
+        }
+        if (!['text', 'Normal Message'].includes(existing.type)) {
+            return res.status(400).json({ success: false, message: 'Only text messages can be edited' });
+        }
+
+        const editedAt = new Date();
+        const updated = await Message.findOneAndUpdate(
+            { _id: existing._id, senderId: req.auth.emailId, isDeleted: { $ne: true } },
+            { $set: { message, editedAt } },
+            { new: true }
+        ).lean();
+        if (!updated) {
+            return res.status(409).json({
+                success: false,
+                message: 'This message can no longer be edited'
+            });
+        }
+
+        if (conversationType === 'direct') {
+            await UndeliverdMessage.updateOne({
+                senderId: updated.senderId,
+                messageStoreId: updated.recipientId,
+                clientMessageId: updated.messageId
+            }, {
+                $set: { message, editedAt }
+            });
+        }
+
+        const payload = {
+            conversationType,
+            conversationId,
+            messageId,
+            message,
+            editedAt
+        };
+        emitMessageChange(updated, 'messageEdited', payload);
+        return res.status(200).json({ success: true, message, editedAt });
+    } catch (error) {
+        if (error.statusCode) {
+            return res.status(error.statusCode).json({ success: false, message: error.message });
+        }
+        logError('message.edit_failed', error, { requestId: req.requestId });
+        return res.status(500).json({ success: false, message: 'Unable to edit message' });
     }
 };
 

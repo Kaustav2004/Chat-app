@@ -23,6 +23,7 @@ import DoneAllOutlinedIcon from '@mui/icons-material/DoneAllOutlined';
 import ReplyRoundedIcon from '@mui/icons-material/ReplyRounded';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import { styled } from '@mui/material/styles';
 import Badge from '@mui/material/Badge';
 import EmojiPicker from 'emoji-picker-react'
@@ -83,6 +84,37 @@ const toChatSummaries = (chats) => Object.fromEntries(
         return [conversationId, summary];
     })
 );
+
+const applyEditedMessage = (chats, update) => {
+    const chat = chats[update.conversationId];
+    if (!chat) return chats;
+
+    let matched = false;
+    const messages = (chat.messages || []).map((item) => {
+        if (String(item.messageId) !== String(update.messageId)) return item;
+        matched = true;
+        return { ...item, message: update.message, editedAt: update.editedAt };
+    });
+    if (!matched) return chats;
+
+    const latestMessage = messages[messages.length - 1];
+    return {
+        ...chats,
+        [update.conversationId]: {
+            ...chat,
+            messages,
+            ...(String(latestMessage?.messageId) === String(update.messageId)
+                ? {
+                    lastMessage: {
+                        ...(chat.lastMessage || {}),
+                        message: update.message,
+                        editedAt: update.editedAt
+                    }
+                }
+                : {})
+        }
+    };
+};
 
 const parseTimestamp = (value) => {
     if (value instanceof Date) {
@@ -248,6 +280,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     const [socket, setSocket] = useState(null);
     const [receiverEmailID, setReceiverEmailID] = useState('');
     const [message, setMessage] = useState('');
+    const [editingMessage, setEditingMessage] = useState(null);
+    const [isSavingMessageEdit, setIsSavingMessageEdit] = useState(false);
     const [replyTarget, setReplyTarget] = useState(null);
     const [reportTarget, setReportTarget] = useState(null);
     const [reportReason, setReportReason] = useState('spam');
@@ -418,6 +452,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     useEffect(() => {
         window.clearTimeout(messageActionsTimeoutRef.current);
         setReplyTarget(null);
+        setEditingMessage(null);
         setSearchResults([]);
         setReportsOpen(false);
         setMessageActionsAnchor(null);
@@ -680,7 +715,8 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                                 time: msg.time,
                                 type: msg.type,
                                 isSeen: false,
-                                createdAt: msg.createdAt
+                                createdAt: msg.createdAt,
+                                editedAt: msg.editedAt
                             });
                             updatedChats[msg.senderId].lastMessage = {
                                 message: msg.message,
@@ -981,6 +1017,51 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
         }
     };
 
+    const editMessageHandler = async (event) => {
+        event.preventDefault();
+        if (!editingMessage || !currEmailID || isSavingMessageEdit) return;
+
+        const updatedText = editingMessage.text.trim();
+        if (!updatedText) {
+            toast.error('Message cannot be empty');
+            return;
+        }
+
+        const conversationId = currEmailID;
+        const targetMessageId = editingMessage.messageId;
+        const conversationType = chats[conversationId]?.type === 'Group' ? 'group' : 'direct';
+        setIsSavingMessageEdit(true);
+        try {
+            const response = await authenticatedFetch(`${BackendUrl}/api/v1/messages/edit`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    conversationType,
+                    conversationId,
+                    messageId: targetMessageId,
+                    message: updatedText
+                })
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'Unable to edit message');
+            }
+
+            setChats((previous) => applyEditedMessage(previous, {
+                ...data,
+                conversationId,
+                messageId: targetMessageId
+            }));
+            setEditingMessage(null);
+            toast.success('Message edited');
+        } catch (error) {
+            logClient('error', 'chat.message_edit.failed', { error });
+            toast.error(error.message || 'Unable to edit message');
+        } finally {
+            setIsSavingMessageEdit(false);
+        }
+    };
+
     const moderateMessage = async (targetMessage, action, reason = 'other') => {
         try {
             const conversationType = chats[currEmailID]?.type === 'Group' ? 'group' : 'direct';
@@ -1195,6 +1276,12 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
     };
 
     const onEmojiClick = (emojiObject) => {
+        if (editingMessage) {
+            setEditingMessage((previous) => previous
+                ? { ...previous, text: `${previous.text}${emojiObject.emoji}` }
+                : previous);
+            return;
+        }
         setMessageDraft(`${messageRef.current}${emojiObject.emoji}`);
     };
 
@@ -1323,6 +1410,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                 isSeen: storedMessage.isSeen,
                 deliveredAt: storedMessage.deliveredAt,
                 createdAt: storedMessage.createdAt,
+                editedAt: storedMessage.editedAt,
                 replyTo: storedMessage.replyTo,
                 reactions: storedMessage.reactions || [],
                 isDeleted: storedMessage.isDeleted || false
@@ -2421,6 +2509,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         type: data.type,
                         isSeen: data.isSeen,
                         createdAt: data.createdAt,
+                        editedAt: data.editedAt,
                         replyTo: data.replyTo,
                         reactions: data.reactions || [],
                         isDeleted: data.isDeleted || false
@@ -2511,6 +2600,7 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         time: data.time,
                         type: data.type,
                         createdAt: data.createdAt,
+                        editedAt: data.editedAt,
                         replyTo: data.replyTo,
                         reactions: data.reactions || [],
                         isDeleted: data.isDeleted || false
@@ -2556,6 +2646,10 @@ const ChatPage = ({emailIdCurr,logOutHandler}) => {
                         )
                     }
                 }));
+            });
+
+            socket.on('messageEdited', (data) => {
+                setChats((previous) => applyEditedMessage(previous, data));
             });
 
             socket.on('messageReplyRedacted', (data) => {
@@ -3507,6 +3601,9 @@ return (
                                                         <Box className='flex gap-1'>
                                                         <Typography className="connekt-message-meta">
                                                             {formatMessageTime(msg.createdAt || msg.time)}
+                                                            {msg.editedAt && (
+                                                                <span className="connekt-message-edited">Edited</span>
+                                                            )}
                                                         </Typography>
 
                                                         {isUserMessage && (msg.sending ? (
@@ -3599,6 +3696,26 @@ return (
                                                                 {emoji}
                                                             </button>
                                                         ))}
+                                                        {isUserMessage &&
+                                                            ['text', 'Normal Message'].includes(msg.type) &&
+                                                            !msg.isDeleted && !msg.sending && (
+                                                                <button
+                                                                    type="button"
+                                                                    className="connekt-toolbar-button"
+                                                                    aria-label="Edit message"
+                                                                    title="Edit"
+                                                                    onClick={() => {
+                                                                        setEditingMessage({
+                                                                            messageId: msg.messageId,
+                                                                            text: msg.message
+                                                                        });
+                                                                        setReplyTarget(null);
+                                                                        setMessageActionsAnchor(null);
+                                                                    }}
+                                                                >
+                                                                    <EditOutlinedIcon fontSize="small" />
+                                                                </button>
+                                                            )}
                                                         <button
                                                             type="button"
                                                             className="connekt-toolbar-button"
@@ -3663,7 +3780,27 @@ return (
 
                             </div>
 
-                            <form onSubmit={chats[currEmailID]?.type==='Group'? sendGroupMessage : sendHandler} className="connekt-chat-composer flex p-2 relative rounded-md">
+                            <form onSubmit={editingMessage ? editMessageHandler :
+                                chats[currEmailID]?.type === 'Group' ? sendGroupMessage : sendHandler}
+                                className="connekt-chat-composer flex p-2 relative rounded-md">
+
+                                {editingMessage && (
+                                    <div className="connekt-reply-composer connekt-edit-composer absolute bottom-full left-0 right-0 mb-2 flex items-center justify-between gap-3 rounded-xl p-3 text-sm shadow-lg">
+                                        <div className="min-w-0">
+                                            <div className="mb-0.5 text-xs font-semibold">Editing message</div>
+                                            <div className="truncate">{editingMessage.text}</div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="connekt-reply-dismiss"
+                                            aria-label="Cancel edit"
+                                            disabled={isSavingMessageEdit}
+                                            onClick={() => setEditingMessage(null)}
+                                        >
+                                            <CloseIcon fontSize="small" />
+                                        </button>
+                                    </div>
+                                )}
 
                                 {replyTarget && (
                                     <div className="connekt-reply-composer absolute bottom-full left-0 right-0 mb-2 flex items-center justify-between gap-3 rounded-xl p-3 text-sm shadow-lg">
@@ -3704,9 +3841,18 @@ return (
                                     (
                                         <textarea
                                     className="connekt-message-input"
-                                    placeholder="Your message"
-                                    value={message}
-                                    onChange={changeHandler}
+                                        placeholder={editingMessage ? 'Edit your message' : 'Your message'}
+                                        value={editingMessage ? editingMessage.text : message}
+                                        maxLength={editingMessage ? 10000 : undefined}
+                                        onChange={(event) => {
+                                            if (editingMessage) {
+                                                setEditingMessage((previous) => previous
+                                                    ? { ...previous, text: event.target.value }
+                                                    : previous);
+                                            } else {
+                                                changeHandler(event);
+                                            }
+                                        }}
                                     disabled={chats[currEmailID]?.type === 'Group' &&
                                         !chats[currEmailID]?.in}
                                     rows={1}
@@ -3734,7 +3880,7 @@ return (
                                 
 
                                 <input type='file' hidden id='file' onChange={ chats[currEmailID]?.type==='Group' ? groupFileUploadHandler : fileUploadHandler }></input>
-                                <div
+                                {!editingMessage && <div
                                     className="connekt-composer-action cursor-pointer"
                                     onClick={() => document.getElementById('file').click()}
                                     role="button"
@@ -3749,7 +3895,7 @@ return (
                                     }}
                                 >
                                     <AttachFileOutlinedIcon className="text-xl" />
-                                </div>
+                                </div>}
                                 
                                 {/* Conditionally render the Emoji Picker */}
                                 {isEmojiPickerVisible && (
@@ -3760,11 +3906,15 @@ return (
                                 <button
                                     type="submit"
                                     className="connekt-send-button"
-                                    aria-label="Send message"
-                                    disabled={!message.trim() ||
-                                        (chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in)}
+                                    aria-label={editingMessage ? 'Save edited message' : 'Send message'}
+                                    disabled={editingMessage
+                                        ? !editingMessage.text.trim() || isSavingMessageEdit
+                                        : !message.trim() ||
+                                            (chats[currEmailID]?.type === 'Group' && !chats[currEmailID]?.in)}
                                 >
-                                    <SendRoundedIcon sx={{ color: 'primary.main' }} className='-rotate-45 ml-2 '/>
+                                    {editingMessage
+                                        ? <CheckCircleIcon sx={{ color: 'primary.main' }} />
+                                        : <SendRoundedIcon sx={{ color: 'primary.main' }} className='-rotate-45 ml-2 '/>}
                                 </button>
                                 
                             </form>

@@ -3,6 +3,7 @@ import { acknowledgeUndeliveredMessages, addMember, checkGroupName, checkUser, c
 import {
     getConversationHistory,
     getGroupMessageReports,
+    editMessage,
     moderateMessage,
     resolveGroupMessageReport,
     searchConversationMessages,
@@ -39,6 +40,7 @@ router.post('/messages/group/send', sendGroupMessage);
 router.post('/messages/history', getConversationHistory);
 router.post('/messages/search', searchConversationMessages);
 router.post('/messages/reactions/toggle', toggleMessageReaction);
+router.post('/messages/edit', editMessage);
 router.post('/messages/moderate', moderateMessage);
 router.post('/messages/reports/group', getGroupMessageReports);
 router.post('/messages/reports/group/review', resolveGroupMessageReport);

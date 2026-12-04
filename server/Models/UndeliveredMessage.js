@@ -42,7 +42,8 @@ const undeliveredMessageSchema = new mongoose.Schema({
     isSeen:{
         type:Boolean,
         required:true
-    }
+    },
+    editedAt: Date
 })
 
 undeliveredMessageSchema.index(
